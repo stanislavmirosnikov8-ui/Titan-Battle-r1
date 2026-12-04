@@ -199,6 +199,10 @@ export class ArenaEngine {
 
   private rafId: number | null = null;
   private lastTimestamp = 0;
+  private maxFps = 0;
+  private fpsFrameCount = 0;
+  private fpsWindowStart = 0;
+  private renderedFps = 0;
   private running = false;
   private time = 0;
   private elapsedSeconds = 0;
@@ -337,6 +341,21 @@ export class ArenaEngine {
     coreColor: string;
     knockback: number;
   } | null = null;
+
+  // Injured Titan Camera Man state
+  private pInjuredTitanDualLaserActive = false;
+  private pInjuredTitanDualLaserSfxTimer = 0;
+  private pInjuredTitanYouAreMineTimer = 0;
+  private pInjuredTitanYouAreMineTargetKey: 'main' | 'ally' | null = null;
+  private pInjuredTitanYouAreMineAngle = 0;
+  private pInjuredTitanYouAreMineSlammed = false;
+  private pInjuredTitanYouAreMineLaserTick = 0;
+  private pInjuredTitanYouAreMineLaserSfx = 0;
+  private pInjuredTitanYouAreMineCrackTimer = 0;
+  private pInjuredTitanYouAreMineCrackX = 0;
+  private pInjuredTitanYouAreMineCrackY = 0;
+  private pInjuredTitanSlowMain = 0;
+  private pInjuredTitanSlowAlly = 0;
 
   // Upgrade Titan Speaker Man state
   private pSpeakerCoreLaserActive = false;
@@ -603,6 +622,17 @@ export class ArenaEngine {
     this.clockmanSkipFar = far;
   }
 
+  public setMaxFps(fps: number) {
+    this.maxFps = Number.isFinite(fps) && fps > 0 ? Math.round(fps) : 0;
+    this.fpsFrameCount = 0;
+    this.fpsWindowStart = performance.now();
+  }
+
+  public getRenderedFps(): number | null {
+    if (!this.running || this.renderedFps <= 0) return null;
+    return this.renderedFps;
+  }
+
   public setKey(code: string, down: boolean) {
     if (down) this.keys.add(code);
     else this.keys.delete(code);
@@ -773,6 +803,20 @@ export class ArenaEngine {
     this.pInjuredAbsorbActive = false;
     this.pInjuredAbsorbTime = 0;
     this.pInjuredHeldOrb = null;
+
+    this.pInjuredTitanDualLaserActive = false;
+    this.pInjuredTitanDualLaserSfxTimer = 0;
+    this.pInjuredTitanYouAreMineTimer = 0;
+    this.pInjuredTitanYouAreMineTargetKey = null;
+    this.pInjuredTitanYouAreMineAngle = 0;
+    this.pInjuredTitanYouAreMineSlammed = false;
+    this.pInjuredTitanYouAreMineLaserTick = 0;
+    this.pInjuredTitanYouAreMineLaserSfx = 0;
+    this.pInjuredTitanYouAreMineCrackTimer = 0;
+    this.pInjuredTitanYouAreMineCrackX = 0;
+    this.pInjuredTitanYouAreMineCrackY = 0;
+    this.pInjuredTitanSlowMain = 0;
+    this.pInjuredTitanSlowAlly = 0;
 
     this.pSpeakerCoreLaserActive = false;
     this.pSpeakerCoreLaserSfxTimer = 0;
@@ -972,6 +1016,14 @@ export class ArenaEngine {
     this.pExecSlowAllyTimer = 0;
     this.pSpeakerSoundBlastEnemySlowMain = 0;
     this.pSpeakerSoundBlastEnemySlowAlly = 0;
+    this.pInjuredTitanSlowMain = 0;
+    this.pInjuredTitanSlowAlly = 0;
+    this.pInjuredTitanYouAreMineTimer = 0;
+    this.pInjuredTitanYouAreMineTargetKey = null;
+    this.pInjuredTitanYouAreMineSlammed = false;
+    this.pInjuredTitanYouAreMineLaserTick = 0;
+    this.pInjuredTitanYouAreMineLaserSfx = 0;
+    this.pInjuredTitanYouAreMineCrackTimer = 0;
   }
 
   public startSandbox(charId: CharacterId) {
@@ -1037,7 +1089,18 @@ export class ArenaEngine {
     this.pTvmanPortalTimer = 0;
     this.pTvmanAbsorbTimer = 0;
     this.pInjuredAbsorbActive = false;
+    this.pInjuredAbsorbTime = 0;
     this.pInjuredHeldOrb = null;
+    this.pInjuredTitanDualLaserActive = false;
+    this.pInjuredTitanDualLaserSfxTimer = 0;
+    this.pInjuredTitanYouAreMineTimer = 0;
+    this.pInjuredTitanYouAreMineTargetKey = null;
+    this.pInjuredTitanYouAreMineSlammed = false;
+    this.pInjuredTitanYouAreMineLaserTick = 0;
+    this.pInjuredTitanYouAreMineLaserSfx = 0;
+    this.pInjuredTitanYouAreMineCrackTimer = 0;
+    this.pInjuredTitanSlowMain = 0;
+    this.pInjuredTitanSlowAlly = 0;
     this.pSpeakerCoreLaserActive = false;
     this.pSpeakerJetpackTimer = 0;
     this.pSpeakerSpinTimer = 0;
@@ -1699,6 +1762,84 @@ export class ArenaEngine {
       if (slot === 5 && this.pSpeakerSpinTimer > 0) return;
     }
 
+    if (this.charId === 'injured_titan') {
+      if (this.pInjuredTitanYouAreMineTimer > 0) return;
+      if (slot === 1 && this.pInjuredTitanDualLaserActive) {
+        this.pInjuredTitanDualLaserActive = false;
+        this.pInjuredTitanDualLaserSfxTimer = 0;
+        for (let i = this.beams.length - 1; i >= 0; i--) {
+          if (this.beams[i].tag === 'injured_titan_dual') {
+            this.beams.splice(i, 1);
+          }
+        }
+        activeCooldowns[1] = activeSkills[1].cooldown;
+        this.cooldowns = [...activeCooldowns];
+        this.spawnFloatingText(this.px, this.py - 56, '⚡ ЛАЗЕРЫ ВЫКЛ', '#38bdf8');
+        this.emitHud();
+        return;
+      }
+      if (slot === 4 && this.pInjuredAbsorbActive) {
+        if (this.pInjuredHeldOrb) {
+          const nearestTarget = this.getNearestLivingTarget();
+          const clawPos = getHeroHeadClawWorldPos(
+            this.charId,
+            this.px,
+            this.py,
+            this.pRadius * this.pScaleMultiplier,
+            this.getPlayerSpriteOpts()
+          );
+          const throwAngle =
+            this.autoAim
+              ? Math.atan2(nearestTarget.y - clawPos.y, nearestTarget.x - clawPos.x)
+              : this.mouseArena.active
+                ? Math.atan2(this.mouseArena.y - this.py, this.mouseArena.x - this.px)
+                : Math.atan2(nearestTarget.y - this.py, nearestTarget.x - this.px);
+          this.pAngle = this.autoAim ? Math.atan2(nearestTarget.y - this.py, nearestTarget.x - this.px) : throwAngle;
+          const held = this.pInjuredHeldOrb;
+          this.pInjuredHeldOrb = null;
+          this.pInjuredAbsorbActive = false;
+          this.pInjuredAbsorbTime = 0;
+          activeCooldowns[4] = activeSkills[4].cooldown;
+          this.cooldowns = [...activeCooldowns];
+          this.pAttackKind = 'orbs';
+          this.pCastAnim = 1;
+          this.sfx.orb();
+          this.pushPlayerProjectile({
+            fromPlayer: true,
+            x: clawPos.x + Math.cos(throwAngle) * 14,
+            y: clawPos.y + Math.sin(throwAngle) * 14,
+            vx: Math.cos(throwAngle) * 780,
+            vy: Math.sin(throwAngle) * 780,
+            radius: Math.max(16, held.radius),
+            damage: Math.max(40, held.damage),
+            knockback: Math.max(280, held.knockback),
+            color: held.color,
+            coreColor: held.coreColor,
+            life: 2.5,
+            splashRadius: 95,
+            kind: 'orb',
+          });
+          this.spawnBurst(clawPos.x, clawPos.y, held.color, 14);
+          this.spawnFloatingText(
+            this.px,
+            this.py - 60,
+            `💠 ВОЗВРАТ ОРБА (${Math.round(Math.max(40, held.damage))})!`,
+            '#22d3ee',
+            true
+          );
+          this.emitHud();
+          return;
+        }
+        this.pInjuredAbsorbActive = false;
+        this.pInjuredAbsorbTime = 0;
+        activeCooldowns[4] = activeSkills[4].cooldown;
+        this.cooldowns = [...activeCooldowns];
+        this.spawnFloatingText(this.px, this.py - 56, '🌀 ПОГЛОЩЕНИЕ ВЫКЛ', '#22d3ee');
+        this.emitHud();
+        return;
+      }
+    }
+
     if (this.charId === 'injured_tvman') {
       if (slot === 2 && this.pInjuredAbsorbActive) {
         if (this.pInjuredHeldOrb) {
@@ -1798,7 +1939,11 @@ export class ArenaEngine {
     // For Upgrade Titan Speaker Man Core Laser & Injured Titan TV Man Absorption: cooldown starts on deactivate/throw
     if (this.charId === 'brute' && slot === 4) {
       activeCooldowns[4] = Infinity;
-    } else if (!(this.charId === 'speakerman' && slot === 2) && !(this.charId === 'injured_tvman' && slot === 2)) {
+    } else if (
+      !(this.charId === 'speakerman' && slot === 2) &&
+      !(this.charId === 'injured_tvman' && slot === 2) &&
+      !(this.charId === 'injured_titan' && (slot === 1 || slot === 4))
+    ) {
       activeCooldowns[slot] = skill.cooldown;
     }
     this.cooldowns = [...activeCooldowns];
@@ -2429,6 +2574,221 @@ export class ArenaEngine {
         this.pCastAnim = 1;
         this.sfx.shield();
         this.spawnFloatingText(this.px, this.py - 58, '🛡️ ЭНЕРГО ЩИТ (125 HP)!', '#22d3ee', true);
+      }
+    } else if (this.charId === 'injured_titan') {
+      if (slot === 0) {
+        // Удар клешней - 75 урона [кд 2с]
+        this.sfx.punch();
+        this.pAttackKind = 'punch';
+        this.pSwing = 1;
+        this.screenShake = Math.min(10, this.screenShake + 4);
+        this.spawnMeleeSlash(aimAngle, 165, '#38bdf8', 75, 420, false);
+      } else if (slot === 1) {
+        // Лазер клешни + плечные лазеры (вкл/выкл, 7/0.1с суммарно = 3 + 2 + 2, -30% врагу, -50% себе) [кд 2с]
+        this.pInjuredTitanDualLaserActive = true;
+        this.pInjuredTitanDualLaserSfxTimer = 0.9;
+        this.pAttackKind = 'lasers';
+        this.pCastAnim = 1;
+        this.sfx.laser(1.0);
+        // Main claw laser (3 / 0.1s)
+        this.spawnSustainedBeam({
+          fromPlayer: true,
+          emitterIndex: 0,
+          getOrigin: () =>
+            getHeroHeadClawWorldPos(
+              this.charId,
+              this.px,
+              this.py,
+              this.pRadius * this.pScaleMultiplier,
+              this.getPlayerSpriteOpts()
+            ),
+          angle: aimAngle,
+          length: 1180,
+          width: 22,
+          color: '#0ea5e9',
+          followOwnerAim: true,
+          trackRate: 0,
+          duration: 1.0,
+          ticks: 10,
+          damagePerTick: 3,
+          knockbackPerTick: 4,
+          slowAmount: 0.3,
+          infinite: true,
+          tag: 'injured_titan_dual',
+        });
+        // Left & right shoulder laser pods (2 + 2 / 0.1s -> 3 + 2 + 2 = exact 7 / 0.1s)
+        for (const podIdx of [0, 1] as const) {
+          this.spawnSustainedBeam({
+            fromPlayer: true,
+            emitterIndex: podIdx + 1,
+            getOrigin: () =>
+              getHeroLaserWorldOrigins(
+                this.charId,
+                this.px,
+                this.py,
+                this.pRadius * this.pScaleMultiplier,
+                this.getPlayerSpriteOpts()
+              )[podIdx] ?? this.getPlayerCorePos(),
+            angle: aimAngle,
+            length: 1180,
+            width: 14,
+            color: '#38bdf8',
+            followOwnerAim: true,
+            trackRate: 0,
+            duration: 1.0,
+            ticks: 10,
+            damagePerTick: 2,
+            knockbackPerTick: 2,
+            slowAmount: 0.3,
+            infinite: true,
+            tag: 'injured_titan_dual',
+          });
+        }
+        this.spawnFloatingText(this.px, this.py - 60, '⚡ ЛАЗЕРЫ ВКЛ (7/0.1с)', '#38bdf8', true);
+      } else if (slot === 2) {
+        // YOU'RE MY (8с: 4с телепорт в клешню + удар об пол + захват головы под звук, 4с жарка плечными лазерами 150 DPS, бросок) [кд 35с]
+        const living = this.getLivingTargets();
+        if (living.length === 0) {
+          activeCooldowns[2] = 0;
+          this.cooldowns = [...activeCooldowns];
+          this.spawnFloatingText(this.px, this.py - 56, 'НЕТ ЦЕЛИ!', '#f87171', true);
+          this.emitHud();
+          return;
+        }
+        // Turn off active toggle skills cleanly
+        if (this.pInjuredTitanDualLaserActive) {
+          this.pInjuredTitanDualLaserActive = false;
+          this.pInjuredTitanDualLaserSfxTimer = 0;
+          for (let i = this.beams.length - 1; i >= 0; i--) {
+            if (this.beams[i].tag === 'injured_titan_dual') {
+              this.beams.splice(i, 1);
+            }
+          }
+          activeCooldowns[1] = Math.max(activeCooldowns[1], activeSkills[1].cooldown);
+        }
+        if (this.pInjuredAbsorbActive) {
+          this.pInjuredAbsorbActive = false;
+          this.pInjuredAbsorbTime = 0;
+          this.pInjuredHeldOrb = null;
+          activeCooldowns[4] = Math.max(activeCooldowns[4], activeSkills[4].cooldown);
+        }
+        this.cooldowns = [...activeCooldowns];
+
+        const grabAngle = Math.atan2(nearest.y - this.py, nearest.x - this.px);
+        this.pAngle = Number.isFinite(grabAngle) ? grabAngle : aimAngle;
+        this.pInjuredTitanYouAreMineTimer = 8.0;
+        this.pInjuredTitanYouAreMineTargetKey = nearest.key;
+        this.pInjuredTitanYouAreMineAngle = this.pAngle;
+        this.pInjuredTitanYouAreMineSlammed = false;
+        this.pInjuredTitanYouAreMineLaserTick = 0;
+        this.pInjuredTitanYouAreMineLaserSfx = 0;
+        this.pAttackKind = 'punch';
+        this.pCastAnim = 1;
+        this.sfx.youAreMine();
+        this.screenShake = Math.min(20, this.screenShake + 10);
+
+        // Cancel grabbed target's active laser/dash states & remove enemy beams from it
+        if (nearest.key === 'main') {
+          this.eDashTimer = 0;
+          this.eChargeWindup = 0;
+          this.eVomitWindup = 0;
+          this.eVomitSprayTimer = 0;
+          this.eDetainerLaserWindup = 0;
+          this.eDetainerLaserTimer = 0;
+          this.eJuggRamWindup = 0;
+          this.eJuggRamTimer = 0;
+          this.eJuggLaserTimer = 0;
+          this.eJuggSpinTimer = 0;
+          this.eJuggMegaDashWindup = 0;
+          this.eJuggMegaDashActive = false;
+          this.eJuggMegaDashTimer = 0;
+          this.eAstroLaserTimer = 0;
+          this.eAstroComboWindup = 0;
+          this.eAstroComboDashTimer = 0;
+          this.eAstroRedLaserWindup = 0;
+          this.evx = 0;
+          this.evy = 0;
+          this.beams = this.beams.filter((b) => b.fromPlayer);
+        } else {
+          this.allyLaserWindup = 0;
+          this.allyLaserTimer = 0;
+          this.allyVx = 0;
+          this.allyVy = 0;
+        }
+
+        const fx = Math.cos(this.pInjuredTitanYouAreMineAngle);
+        const fy = Math.sin(this.pInjuredTitanYouAreMineAngle);
+        const tRadius = nearest.key === 'main' ? this.eRadius : this.allyRadius;
+        const pad = tRadius + 24;
+        const pullX = Math.max(pad, Math.min(ARENA_W - pad, this.px + fx * (this.pRadius + tRadius + 22)));
+        const pullY = Math.max(pad, Math.min(ARENA_H - pad, this.py + fy * (this.pRadius + tRadius + 22) - 18));
+        if (nearest.key === 'main') {
+          this.spawnBurst(this.ex, this.ey, '#38bdf8', 16);
+          this.ex = pullX;
+          this.ey = pullY;
+        } else {
+          this.spawnBurst(this.allyEx, this.allyEy, '#38bdf8', 16);
+          this.allyEx = pullX;
+          this.allyEy = pullY;
+        }
+        this.shockwaves.push({
+          x: pullX,
+          y: pullY,
+          radius: 16,
+          maxRadius: 120,
+          color: '#38bdf8',
+          life: 0.32,
+          maxLife: 0.32,
+        });
+        this.spawnBurst(pullX, pullY, '#38bdf8', 22);
+        this.spawnFloatingText(this.px, this.py - 72, "YOU'RE MINE!", '#38bdf8', true);
+      } else if (slot === 3) {
+        // Пламя ядра — точно такое же как у Upgrade Titan Camera Man [кд 3.4с]
+        this.sfx.flame();
+        this.pAttackKind = 'none';
+        this.pFlameTimer = 1.15;
+        this.pFlameTick = 0;
+        this.pFlameDmg = 15;
+        this.pFlameColor = '#38bdf8';
+      } else if (slot === 4) {
+        // Поглощение — точно такое же как у Injured Titan TV Man, энергия идёт в клешню [кд 3с при выкл/броске]
+        this.pInjuredAbsorbActive = true;
+        this.pInjuredAbsorbTime = 0;
+        this.pInjuredHeldOrb = null;
+        this.sfx.shield();
+        this.spawnFloatingText(this.px, this.py - 58, '🌀 ПОГЛОЩЕНИЕ КЛЕШНЁЙ!', '#22d3ee', true);
+      } else if (slot === 5) {
+        // Выстрел энергией (2 голубых орба по 100 урона из лазеров на плечах) [кд 3с]
+        this.sfx.orb();
+        this.pAttackKind = 'shoulder_orbs';
+        this.pCastAnim = 1;
+        const shoulders = getHeroLaserWorldOrigins(
+          this.charId,
+          this.px,
+          this.py,
+          this.pRadius * this.pScaleMultiplier,
+          this.getPlayerSpriteOpts()
+        );
+        for (const muzzle of [shoulders[0] ?? core, shoulders[1] ?? core]) {
+          const shotAngle = this.autoAim ? Math.atan2(nearest.y - muzzle.y, nearest.x - muzzle.x) : aimAngle;
+          this.pushPlayerProjectile({
+            fromPlayer: true,
+            x: muzzle.x + Math.cos(shotAngle) * 14,
+            y: muzzle.y + Math.sin(shotAngle) * 14,
+            vx: Math.cos(shotAngle) * 820,
+            vy: Math.sin(shotAngle) * 820,
+            radius: 17,
+            damage: 100,
+            knockback: 260,
+            color: '#38bdf8',
+            coreColor: '#e0f2fe',
+            life: 2.3,
+            splashRadius: 70,
+            kind: 'orb',
+          });
+          this.spawnBurst(muzzle.x, muzzle.y, '#38bdf8', 10);
+        }
+        this.spawnFloatingText(this.px, this.py - 58, '💠 ВЫСТРЕЛ ЭНЕРГИЕЙ (2 × 100)!', '#38bdf8', true);
       }
     } else if (this.charId === 'speakerman') {
       if (slot === 0) {
@@ -3117,7 +3477,7 @@ export class ArenaEngine {
           ? this.pTvmanAbsorbTimer > 0
             ? 1
             : Math.min(1, this.pTvmanClawAbsorbTimer / 0.32)
-          : this.charId === 'injured_tvman'
+          : this.charId === 'injured_tvman' || this.charId === 'injured_titan'
             ? Math.min(1, this.pTvmanClawAbsorbTimer / 0.32)
             : 0,
       speakerCoreLaserActive: this.charId === 'speakerman' && this.pSpeakerCoreLaserActive,
@@ -3128,9 +3488,9 @@ export class ArenaEngine {
           ? Math.max(0, Math.min(1, (2.22 - this.pSpeakerSoundBlastTimer) / 2.22))
           : 0,
       speakerKnifeMissing: this.charId === 'speakerman' && this.pSpeakerKnifeTimer > 0,
-      injuredAbsorbActive: this.charId === 'injured_tvman' && this.pInjuredAbsorbActive,
+      injuredAbsorbActive: (this.charId === 'injured_tvman' || this.charId === 'injured_titan') && this.pInjuredAbsorbActive,
       injuredHeldOrb:
-        this.charId === 'injured_tvman' && this.pInjuredHeldOrb
+        (this.charId === 'injured_tvman' || this.charId === 'injured_titan') && this.pInjuredHeldOrb
           ? { color: this.pInjuredHeldOrb.color, coreColor: this.pInjuredHeldOrb.coreColor }
           : null,
       clockTimeStopActive: this.charId === 'clockman' && this.pClockTimeStopTimer > 0,
@@ -4006,12 +4366,12 @@ export class ArenaEngine {
   private isPlayerAbsorbingLasers(): boolean {
     return (
       (this.charId === 'tvman' && this.pTvmanAbsorbTimer > 0) ||
-      (this.charId === 'injured_tvman' && this.pInjuredAbsorbActive)
+      ((this.charId === 'injured_tvman' || this.charId === 'injured_titan') && this.pInjuredAbsorbActive)
     );
   }
 
   private getLaserAbsorbPoint(): { x: number; y: number } {
-    if (this.charId === 'injured_tvman') {
+    if (this.charId === 'injured_tvman' || this.charId === 'injured_titan') {
       return getHeroHeadClawWorldPos(
         this.charId,
         this.px,
@@ -4051,6 +4411,7 @@ export class ArenaEngine {
     if (!this.running) return;
     if (this.pDashTimer > 0) return;
     if (this.charId === 'executioner' && (this.pExecScytheLaserTimer > 0 || this.pExecScytheLaserWindup > 0)) return;
+    if (this.charId === 'injured_titan' && this.pInjuredTitanYouAreMineTimer > 0) return;
 
     // Upgrade Titan Camera Man takes 35% less damage in Battle Mode
     let remaining =
@@ -4213,11 +4574,31 @@ export class ArenaEngine {
 
   private loop = (now: number) => {
     if (!this.running) return;
-    const dt = Math.min(0.05, (now - this.lastTimestamp) / 1000);
+    const elapsedMs = now - this.lastTimestamp;
+    if (this.maxFps > 0) {
+      const minInterval = 1000 / this.maxFps;
+      const tolerance = Math.min(1.5, minInterval * 0.12);
+      if (elapsedMs < minInterval - tolerance) {
+        this.rafId = requestAnimationFrame(this.loop);
+        return;
+      }
+    }
+    const dt = Math.min(0.05, Math.max(0, elapsedMs / 1000));
     this.lastTimestamp = now;
 
     this.update(dt);
     this.render();
+
+    if (this.fpsWindowStart === 0) {
+      this.fpsWindowStart = now;
+    }
+    this.fpsFrameCount++;
+    const fpsElapsed = now - this.fpsWindowStart;
+    if (fpsElapsed >= 400) {
+      this.renderedFps = Math.round((this.fpsFrameCount * 1000) / fpsElapsed);
+      this.fpsFrameCount = 0;
+      this.fpsWindowStart = now;
+    }
 
     if (this.running) {
       this.rafId = requestAnimationFrame(this.loop);
@@ -4257,6 +4638,14 @@ export class ArenaEngine {
       (this.pSpeakerCoreLaserActive || this.pSpeakerSoundBlastTimer > 0 || this.pSpeakerSpinTimer > 0)
     ) {
       this.pCastAnim = Math.max(this.pCastAnim, 0.55);
+    } else if (
+      this.charId === 'injured_titan' &&
+      (this.pInjuredTitanDualLaserActive || this.pInjuredTitanYouAreMineTimer > 0)
+    ) {
+      this.pCastAnim = Math.max(this.pCastAnim, 0.6);
+      if (this.pInjuredTitanYouAreMineTimer > 0 && this.pInjuredTitanYouAreMineTimer <= 4.0) {
+        this.pAttackKind = 'lasers';
+      }
     } else if (this.pStompTimer > 0) {
       if (this.pSwing <= 0) this.pAttackKind = 'keyboard';
     } else if (this.pSwing <= 0 && this.pCastAnim <= 0) {
@@ -4284,6 +4673,9 @@ export class ArenaEngine {
     this.pExecSoundBlastAnim = Math.max(0, this.pExecSoundBlastAnim - dt * 2.6);
     this.pExecSlowMainTimer = Math.max(0, this.pExecSlowMainTimer - dt);
     this.pExecSlowAllyTimer = Math.max(0, this.pExecSlowAllyTimer - dt);
+    this.pInjuredTitanSlowMain = Math.max(0, this.pInjuredTitanSlowMain - dt);
+    this.pInjuredTitanSlowAlly = Math.max(0, this.pInjuredTitanSlowAlly - dt);
+    this.pInjuredTitanYouAreMineCrackTimer = Math.max(0, this.pInjuredTitanYouAreMineCrackTimer - dt);
     this.pSpeakerSoundBlastEnemySlowMain = Math.max(0, this.pSpeakerSoundBlastEnemySlowMain - dt);
     this.pSpeakerSoundBlastEnemySlowAlly = Math.max(0, this.pSpeakerSoundBlastEnemySlowAlly - dt);
     this.pTvmanClawAbsorbTimer = Math.max(0, this.pTvmanClawAbsorbTimer - dt);
@@ -5078,7 +5470,7 @@ export class ArenaEngine {
       currentSpeed = 0;
     }
 
-    if (this.charId === 'injured_tvman' && this.pInjuredAbsorbActive) {
+    if ((this.charId === 'injured_tvman' || this.charId === 'injured_titan') && this.pInjuredAbsorbActive) {
       this.pInjuredAbsorbTime += dt;
       currentSpeed *= Math.pow(0.65, this.pInjuredAbsorbTime);
       if (Math.random() < 0.42) {
@@ -5091,16 +5483,242 @@ export class ArenaEngine {
         );
         const ang = Math.random() * Math.PI * 2;
         const d = 22 + Math.random() * 18;
+        const pCol =
+          this.charId === 'injured_titan'
+            ? Math.random() > 0.4
+              ? '#22d3ee'
+              : '#bae6fd'
+            : Math.random() > 0.4
+              ? '#c084fc'
+              : '#e9d5ff';
         this.addParticle({
           x: clawPos.x + Math.cos(ang) * d,
           y: clawPos.y + Math.sin(ang) * d,
           vx: -Math.cos(ang) * 75,
           vy: -Math.sin(ang) * 75,
           size: 4,
-          color: Math.random() > 0.4 ? '#c084fc' : '#e9d5ff',
+          color: pCol,
           life: 0.24,
           maxLife: 0.24,
         });
+      }
+    }
+
+    if (this.charId === 'injured_titan' && this.pInjuredTitanDualLaserActive) {
+      currentSpeed *= 0.5;
+      this.pInjuredTitanDualLaserSfxTimer -= dt;
+      if (this.pInjuredTitanDualLaserSfxTimer <= 0) {
+        this.pInjuredTitanDualLaserSfxTimer = 0.85;
+        this.sfx.laser(0.95);
+      }
+      if (Math.random() < 0.35) {
+        const clawPos = getHeroHeadClawWorldPos(
+          this.charId,
+          this.px,
+          this.py,
+          this.pRadius * this.pScaleMultiplier,
+          this.getPlayerSpriteOpts()
+        );
+        this.addParticle({
+          x: clawPos.x + (Math.random() - 0.5) * 16,
+          y: clawPos.y + (Math.random() - 0.5) * 16,
+          vx: Math.cos(this.pAngle) * 90 + (Math.random() - 0.5) * 35,
+          vy: Math.sin(this.pAngle) * 90 + (Math.random() - 0.5) * 35,
+          size: 3.5,
+          color: Math.random() > 0.4 ? '#38bdf8' : '#e0f2fe',
+          life: 0.18,
+          maxLife: 0.18,
+        });
+      }
+    }
+
+    if (this.charId === 'injured_titan' && this.pInjuredTitanYouAreMineTimer > 0) {
+      const targetKey = this.pInjuredTitanYouAreMineTargetKey ?? 'main';
+      const targetAlive =
+        targetKey === 'main'
+          ? this.eHp > 0 && !(this.isSandboxMode && this.sandboxEnemyKind === 'none')
+          : this.allyActive && this.allyHp > 0;
+      if (!targetAlive) {
+        this.pInjuredTitanYouAreMineTimer = 0;
+        this.pInjuredTitanYouAreMineTargetKey = null;
+        this.pInjuredTitanYouAreMineSlammed = false;
+        this.pInjuredTitanYouAreMineLaserTick = 0;
+        this.pInjuredTitanYouAreMineLaserSfx = 0;
+        this.pAttackKind = 'none';
+      } else {
+        const prevTimer = this.pInjuredTitanYouAreMineTimer;
+        this.pInjuredTitanYouAreMineTimer = Math.max(0, this.pInjuredTitanYouAreMineTimer - dt);
+        currentSpeed = 0;
+        this.pvx = 0;
+        this.pvy = 0;
+        this.pAngle = this.pInjuredTitanYouAreMineAngle;
+
+        const elapsed = 8.0 - this.pInjuredTitanYouAreMineTimer;
+        const fx = Math.cos(this.pInjuredTitanYouAreMineAngle);
+        const fy = Math.sin(this.pInjuredTitanYouAreMineAngle);
+        const tRadius = targetKey === 'main' ? this.eRadius : this.allyRadius;
+        const pad = tRadius + 24;
+        const pinX = Math.max(pad, Math.min(ARENA_W - pad, this.px + fx * (this.pRadius + tRadius + 28)));
+        const pinY = Math.max(pad, Math.min(ARENA_H - pad, this.py + fy * (this.pRadius + tRadius + 28)));
+
+        let holdX = pinX;
+        let holdY = pinY;
+
+        if (elapsed < 1.5) {
+          // Lift enemy high in Detainer claw
+          const liftT = Math.min(1, elapsed / 1.15);
+          const ease = 1 - Math.pow(1 - liftT, 3);
+          holdX = Math.max(pad, Math.min(ARENA_W - pad, this.px + fx * (this.pRadius + tRadius + 18)));
+          holdY = Math.max(pad, Math.min(ARENA_H - pad, pinY - 40 * ease + Math.sin(this.time * 18) * 2.5));
+          if (Math.random() < 0.38) {
+            this.addParticle({
+              x: holdX + (Math.random() - 0.5) * 32,
+              y: holdY + (Math.random() - 0.5) * 26,
+              vx: (Math.random() - 0.5) * 65,
+              vy: (Math.random() - 0.5) * 65,
+              size: 3.5,
+              color: '#38bdf8',
+              life: 0.2,
+              maxLife: 0.2,
+            });
+          }
+        } else if (elapsed < 2.1) {
+          // Violent slam down into the floor
+          const slamT = Math.min(1, (elapsed - 1.5) / 0.55);
+          const easeIn = slamT * slamT * slamT;
+          holdY = Math.max(pad, Math.min(ARENA_H - pad, pinY - 40 * (1 - easeIn) + 14 * easeIn));
+          if (elapsed >= 2.02 && !this.pInjuredTitanYouAreMineSlammed) {
+            this.pInjuredTitanYouAreMineSlammed = true;
+            this.sfx.hammerHit();
+            this.screenShake = 20;
+            this.pInjuredTitanYouAreMineCrackTimer = 6.5;
+            this.pInjuredTitanYouAreMineCrackX = pinX;
+            this.pInjuredTitanYouAreMineCrackY = pinY + 14;
+            this.shockwaves.push({
+              x: pinX,
+              y: pinY + 14,
+              radius: 20,
+              maxRadius: 195,
+              color: '#38bdf8',
+              life: 0.45,
+              maxLife: 0.45,
+            });
+            this.shockwaves.push({
+              x: pinX,
+              y: pinY + 14,
+              radius: 12,
+              maxRadius: 120,
+              color: '#e0f2fe',
+              life: 0.3,
+              maxLife: 0.3,
+            });
+            this.spawnBurst(pinX, pinY + 14, '#38bdf8', 26);
+            this.spawnBurst(pinX, pinY + 14, '#cbd5e1', 16);
+          }
+        } else {
+          // Pinned flat on the ground, claw gripping head
+          if (!this.pInjuredTitanYouAreMineSlammed) {
+            this.pInjuredTitanYouAreMineSlammed = true;
+            this.sfx.hammerHit();
+            this.screenShake = 20;
+            this.pInjuredTitanYouAreMineCrackTimer = 6.5;
+            this.pInjuredTitanYouAreMineCrackX = pinX;
+            this.pInjuredTitanYouAreMineCrackY = pinY + 14;
+          }
+          const jitter = this.pInjuredTitanYouAreMineTimer <= 4.0 ? (Math.random() - 0.5) * 4.5 : 0;
+          holdX = pinX + jitter;
+          holdY = Math.max(pad, Math.min(ARENA_H - pad, pinY + 14 + jitter * 0.5));
+        }
+
+        if (targetKey === 'main') {
+          this.ex = holdX;
+          this.ey = holdY;
+          this.evx = 0;
+          this.evy = 0;
+        } else {
+          this.allyEx = holdX;
+          this.allyEy = holdY;
+          this.allyVx = 0;
+          this.allyVy = 0;
+        }
+
+        // Phase 2 (last 4.0s): regular laser sound + two shoulder lasers roasting pinned head at 150 DPS (15 / 0.1s)
+        if (this.pInjuredTitanYouAreMineTimer <= 4.0) {
+          this.pAttackKind = 'lasers';
+          this.pCastAnim = 1;
+          if (prevTimer > 4.0) {
+            this.sfx.laser(1.05);
+            this.pInjuredTitanYouAreMineLaserSfx = 0.95;
+            this.pInjuredTitanYouAreMineLaserTick = 0;
+            this.spawnFloatingText(holdX, holdY - tRadius - 24, '🔥 150 DPS!', '#38bdf8', true);
+          } else {
+            this.pInjuredTitanYouAreMineLaserSfx -= dt;
+            if (this.pInjuredTitanYouAreMineLaserSfx <= 0 && this.pInjuredTitanYouAreMineTimer > 0.15) {
+              this.pInjuredTitanYouAreMineLaserSfx = 0.95;
+              this.sfx.laser(1.05);
+            }
+          }
+          this.screenShake = Math.max(this.screenShake, 3.8);
+          this.pInjuredTitanYouAreMineLaserTick += dt;
+          while (this.pInjuredTitanYouAreMineLaserTick >= 0.1) {
+            this.pInjuredTitanYouAreMineLaserTick -= 0.1;
+            const stillAlive = targetKey === 'main' ? this.eHp > 0 : this.allyActive && this.allyHp > 0;
+            if (!stillAlive) break;
+            this.damageTarget(targetKey, 15, 0, 0, '#38bdf8', false, { bypassTimeStop: true });
+          }
+          const headY = holdY - tRadius * 0.25;
+          if (Math.random() < 0.78) {
+            this.addParticle({
+              x: holdX + (Math.random() - 0.5) * 28,
+              y: headY + (Math.random() - 0.5) * 22,
+              vx: (Math.random() - 0.5) * 140,
+              vy: -40 - Math.random() * 90,
+              size: 4 + Math.random() * 3.5,
+              color: Math.random() > 0.35 ? '#38bdf8' : '#e0f2fe',
+              life: 0.22,
+              maxLife: 0.22,
+            });
+          }
+        }
+
+        // End of 8s grab: throw enemy FAR AWAY forward along pInjuredTitanYouAreMineAngle
+        if (this.pInjuredTitanYouAreMineTimer <= 0) {
+          const stillAlive = targetKey === 'main' ? this.eHp > 0 : this.allyActive && this.allyHp > 0;
+          if (stillAlive) {
+            const isStaticDummy =
+              this.isSandboxMode && (this.sandboxEnemyKind === 'dummy' || this.sandboxEnemyKind === 'hero_dummy');
+            const instantPush = isStaticDummy ? 280 : 120;
+            if (targetKey === 'main') {
+              this.ex = Math.max(pad, Math.min(ARENA_W - pad, this.ex + fx * instantPush));
+              this.ey = Math.max(pad, Math.min(ARENA_H - pad, this.ey + fy * instantPush));
+              this.evx = fx * 1250;
+              this.evy = fy * 1250;
+            } else {
+              this.allyEx = Math.max(pad, Math.min(ARENA_W - pad, this.allyEx + fx * instantPush));
+              this.allyEy = Math.max(pad, Math.min(ARENA_H - pad, this.allyEy + fy * instantPush));
+              this.allyVx = fx * 1250;
+              this.allyVy = fy * 1250;
+            }
+            this.sfx.explosion(0.28);
+            this.screenShake = Math.max(this.screenShake, 12);
+            this.shockwaves.push({
+              x: holdX,
+              y: holdY,
+              radius: 18,
+              maxRadius: 160,
+              color: '#38bdf8',
+              life: 0.35,
+              maxLife: 0.35,
+            });
+            this.spawnBurst(holdX, holdY, '#38bdf8', 22);
+            this.spawnFloatingText(this.px, this.py - 68, '💥 БРОСОК!', '#7dd3fc', true);
+          }
+          this.pInjuredTitanYouAreMineTargetKey = null;
+          this.pInjuredTitanYouAreMineSlammed = false;
+          this.pInjuredTitanYouAreMineLaserTick = 0;
+          this.pInjuredTitanYouAreMineLaserSfx = 0;
+          this.pAttackKind = 'none';
+        }
       }
     }
 
@@ -5468,9 +6086,16 @@ export class ArenaEngine {
       this.pTvmanCoreLaserTimer > 0 ||
       this.pTvmanScreenFreezeMainTimer > 0 ||
       this.pClockTimeStopTimer > 0 ||
-      this.eClockFreezeTimer > 0
+      this.eClockFreezeTimer > 0 ||
+      (this.charId === 'injured_titan' &&
+        this.pInjuredTitanYouAreMineTimer > 0 &&
+        this.pInjuredTitanYouAreMineTargetKey === 'main')
     ) {
-      if (Math.random() < 0.35) {
+      const grabbedByTitan =
+        this.charId === 'injured_titan' &&
+        this.pInjuredTitanYouAreMineTimer > 0 &&
+        this.pInjuredTitanYouAreMineTargetKey === 'main';
+      if (!grabbedByTitan && Math.random() < 0.35) {
         this.addParticle({
           x: this.ex + (Math.random() - 0.5) * this.eRadius * 1.5,
           y: this.ey + (Math.random() - 0.5) * this.eRadius * 1.5,
@@ -5573,6 +6198,9 @@ export class ArenaEngine {
     }
     if (this.pSpeakerSoundBlastEnemySlowMain > 0) {
       bossSlowMult = Math.min(bossSlowMult, 0.25);
+    }
+    if (this.pInjuredTitanSlowMain > 0) {
+      bossSlowMult = Math.min(bossSlowMult, 0.7);
     }
     const boss = ENEMIES[this.enemyId];
     const bossMoveSpeed = boss.speed * bossSlowMult;
@@ -6684,9 +7312,16 @@ export class ArenaEngine {
       this.pTvmanCoreLaserTimer > 0 ||
       this.pTvmanScreenFreezeAllyTimer > 0 ||
       this.pClockTimeStopTimer > 0 ||
-      this.allyClockFreezeTimer > 0
+      this.allyClockFreezeTimer > 0 ||
+      (this.charId === 'injured_titan' &&
+        this.pInjuredTitanYouAreMineTimer > 0 &&
+        this.pInjuredTitanYouAreMineTargetKey === 'ally')
     ) {
-      if (Math.random() < 0.35) {
+      const grabbedByTitan =
+        this.charId === 'injured_titan' &&
+        this.pInjuredTitanYouAreMineTimer > 0 &&
+        this.pInjuredTitanYouAreMineTargetKey === 'ally';
+      if (!grabbedByTitan && Math.random() < 0.35) {
         this.addParticle({
           x: this.allyEx + (Math.random() - 0.5) * this.allyRadius * 1.5,
           y: this.allyEy + (Math.random() - 0.5) * this.allyRadius * 1.5,
@@ -6766,6 +7401,9 @@ export class ArenaEngine {
     }
     if (this.pSpeakerSoundBlastEnemySlowAlly > 0) {
       allySlowMult = Math.min(allySlowMult, 0.25);
+    }
+    if (this.pInjuredTitanSlowAlly > 0) {
+      allySlowMult = Math.min(allySlowMult, 0.7);
     }
     const detSpeed = ENEMIES.detainer.speed * allySlowMult;
     const dx = this.px - this.allyEx;
@@ -7096,7 +7734,7 @@ export class ArenaEngine {
         if (hitShuriken) continue;
         if (
           p.kind === 'orb' &&
-          this.charId === 'injured_tvman' &&
+          (this.charId === 'injured_tvman' || this.charId === 'injured_titan') &&
           this.pInjuredAbsorbActive &&
           !this.pInjuredHeldOrb &&
           Math.hypot(p.x - this.px, p.y - this.py) <= p.radius + this.pRadius + 24
@@ -7122,12 +7760,18 @@ export class ArenaEngine {
             y: clawPos.y,
             radius: 10,
             maxRadius: 68,
-            color: p.color,
+            color: this.charId === 'injured_titan' ? '#22d3ee' : p.color,
             life: 0.24,
             maxLife: 0.24,
           });
-          this.spawnBurst(clawPos.x, clawPos.y, p.color, 12);
-          this.spawnFloatingText(this.px, this.py - this.pRadius - 22, '🌀 ОРБ ПОЙМАН!', '#c084fc', true);
+          this.spawnBurst(clawPos.x, clawPos.y, this.charId === 'injured_titan' ? '#22d3ee' : p.color, 12);
+          this.spawnFloatingText(
+            this.px,
+            this.py - this.pRadius - 22,
+            this.charId === 'injured_titan' ? '💠 ОРБ ПОЙМАН В КЛЕШНЮ! (F/5)' : '🌀 ОРБ ПОЙМАН!',
+            this.charId === 'injured_titan' ? '#22d3ee' : '#c084fc',
+            true
+          );
           this.projectiles.splice(i, 1);
           this.emitHud();
           continue;
@@ -7223,7 +7867,10 @@ export class ArenaEngine {
               }
             }
             if (hitTarget) {
-              if (b.slowAmount && b.slowAmount > 0) {
+              if (b.tag === 'injured_titan_dual') {
+                if (hitTarget.key === 'ally') this.pInjuredTitanSlowAlly = 0.35;
+                else this.pInjuredTitanSlowMain = 0.35;
+              } else if (b.slowAmount && b.slowAmount > 0) {
                 if (hitTarget.key === 'ally') this.pExecSlowAllyTimer = 0.45;
                 else this.pExecSlowMainTimer = 0.45;
               }
@@ -7521,6 +8168,34 @@ export class ArenaEngine {
       ctx.beginPath();
       ctx.ellipse(0, 0, 120, 74, 0, 0, Math.PI * 2);
       ctx.fill();
+      ctx.restore();
+    }
+
+    // Injured Titan Camera Man YOU'RE MY slam crater cracks
+    if (this.pInjuredTitanYouAreMineCrackTimer > 0) {
+      const alpha = Math.min(1, this.pInjuredTitanYouAreMineCrackTimer / 0.85);
+      ctx.save();
+      ctx.translate(this.pInjuredTitanYouAreMineCrackX, this.pInjuredTitanYouAreMineCrackY);
+      ctx.globalAlpha = alpha * 0.72;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.65)';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 118, 72, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 3.2;
+      for (let i = 0; i < 9; i++) {
+        const ang = (i / 9) * Math.PI * 2 + 0.15;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(Math.cos(ang) * 62, Math.sin(ang) * 40);
+        ctx.lineTo(Math.cos(ang + 0.16) * 130, Math.sin(ang + 0.16) * 82);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = 'rgba(224, 242, 254, 0.55)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 92, 54, 0, 0, Math.PI * 2);
+      ctx.stroke();
       ctx.restore();
     }
 
@@ -8076,6 +8751,150 @@ export class ArenaEngine {
 
     // Player Hero
     drawHeroSprite(ctx, this.charId, this.px, this.py, this.pRadius, this.getPlayerSpriteOpts());
+
+    // Injured Titan Camera Man YOU'RE MY claw grab & phase-2 dual shoulder laser roast visuals
+    if (this.charId === 'injured_titan' && this.pInjuredTitanYouAreMineTimer > 0) {
+      const targetKey = this.pInjuredTitanYouAreMineTargetKey ?? 'main';
+      const tAlive = targetKey === 'main' ? this.eHp > 0 : this.allyActive && this.allyHp > 0;
+      if (tAlive) {
+        const tx = targetKey === 'main' ? this.ex : this.allyEx;
+        const ty = targetKey === 'main' ? this.ey : this.allyEy;
+        const tr = targetKey === 'main' ? this.eRadius : this.allyRadius;
+        const headX = tx;
+        const headY = ty - tr * 0.26;
+        const pOpts = this.getPlayerSpriteOpts();
+        const clawOrigin = getHeroHeadClawWorldPos(
+          this.charId,
+          this.px,
+          this.py,
+          this.pRadius * this.pScaleMultiplier,
+          pOpts
+        );
+        const ang = Math.atan2(headY - clawOrigin.y, headX - clawOrigin.x);
+        const perpX = -Math.sin(ang);
+        const perpY = Math.cos(ang);
+        const elapsed = 8.0 - this.pInjuredTitanYouAreMineTimer;
+        const isBurning = this.pInjuredTitanYouAreMineTimer <= 4.0;
+
+        ctx.save();
+        // Ground pin ring once slammed down
+        if (elapsed >= 2.02) {
+          ctx.strokeStyle = isBurning ? '#38bdf8' : '#7dd3fc';
+          ctx.globalAlpha = 0.65 + Math.sin(this.time * 22) * 0.2;
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.ellipse(tx, ty + tr * 0.22, tr * 1.18, tr * 0.56, 0, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
+        // Mechanical Detainer arm cable reaching to clamp target's head
+        ctx.globalAlpha = 0.95;
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = '#1e293b';
+        ctx.lineWidth = 11;
+        ctx.beginPath();
+        ctx.moveTo(clawOrigin.x, clawOrigin.y);
+        ctx.lineTo(headX, headY);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#475569';
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.moveTo(clawOrigin.x, clawOrigin.y);
+        ctx.lineTo(headX, headY);
+        ctx.stroke();
+
+        // Glowing blue energy conduit inside arm
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(clawOrigin.x, clawOrigin.y);
+        ctx.lineTo(headX, headY);
+        ctx.stroke();
+
+        // Twin Detainer pincers clamped tight around enemy's head
+        ctx.globalCompositeOperation = 'source-over';
+        const grip = tr * 0.42;
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 8;
+        for (const side of [-1, 1] as const) {
+          ctx.beginPath();
+          ctx.moveTo(headX - Math.cos(ang) * 14 + perpX * side * 10, headY - Math.sin(ang) * 14 + perpY * side * 10);
+          ctx.lineTo(headX + perpX * side * grip, headY + perpY * side * grip);
+          ctx.lineTo(headX + Math.cos(ang) * 14 + perpX * side * (grip * 0.48), headY + Math.sin(ang) * 14 + perpY * side * (grip * 0.48));
+          ctx.stroke();
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = 2.5;
+          ctx.stroke();
+          ctx.strokeStyle = '#0f172a';
+          ctx.lineWidth = 8;
+        }
+
+        // Phase 2 (last 4.0s): TWO intense sky-blue shoulder laser beams roasting the pinned head
+        if (isBurning) {
+          const pods = getHeroLaserWorldOrigins(
+            this.charId,
+            this.px,
+            this.py,
+            this.pRadius * this.pScaleMultiplier,
+            pOpts
+          );
+          const pulse = 15 + Math.sin(this.time * 48) * 3.5;
+          ctx.globalCompositeOperation = 'lighter';
+          for (const pod of pods) {
+            ctx.globalAlpha = 0.28;
+            ctx.strokeStyle = '#0ea5e9';
+            ctx.lineWidth = pulse * 2.5;
+            ctx.beginPath();
+            ctx.moveTo(pod.x, pod.y);
+            ctx.lineTo(headX, headY);
+            ctx.stroke();
+
+            ctx.globalAlpha = 0.9;
+            ctx.strokeStyle = '#38bdf8';
+            ctx.lineWidth = pulse * 1.15;
+            ctx.beginPath();
+            ctx.moveTo(pod.x, pod.y);
+            ctx.lineTo(headX, headY);
+            ctx.stroke();
+
+            ctx.globalAlpha = 1;
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = pulse * 0.42;
+            ctx.beginPath();
+            ctx.moveTo(pod.x, pod.y);
+            ctx.lineTo(headX, headY);
+            ctx.stroke();
+
+            // Shoulder muzzle flare
+            ctx.globalAlpha = 0.9;
+            ctx.fillStyle = '#38bdf8';
+            ctx.beginPath();
+            ctx.arc(pod.x, pod.y, pulse * 0.95, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          // Blazing head impact flare
+          ctx.globalAlpha = 0.45;
+          ctx.fillStyle = '#0ea5e9';
+          ctx.beginPath();
+          ctx.arc(headX, headY, pulse * 2.4, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.globalAlpha = 0.9;
+          ctx.fillStyle = '#7dd3fc';
+          ctx.beginPath();
+          ctx.arc(headX, headY, pulse * 1.35, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.globalAlpha = 1;
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.arc(headX, headY, pulse * 0.65, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+    }
 
     // Prototype Videotaper Assist during Brute cutscene
     if (this.pBruteCutsceneActive) {
@@ -8696,8 +9515,10 @@ export class ArenaEngine {
       tvmanAbsorbActive: this.charId === 'tvman' && this.pTvmanAbsorbTimer > 0,
       speakermanCoreLaserActive: this.charId === 'speakerman' && this.pSpeakerCoreLaserActive,
       speakermanJetpackActive: this.charId === 'speakerman' && this.pSpeakerJetpackTimer > 0,
-      injuredAbsorbActive: this.charId === 'injured_tvman' && this.pInjuredAbsorbActive,
-      injuredHasOrb: this.charId === 'injured_tvman' && this.pInjuredHeldOrb !== null,
+      injuredAbsorbActive: (this.charId === 'injured_tvman' || this.charId === 'injured_titan') && this.pInjuredAbsorbActive,
+      injuredHasOrb: (this.charId === 'injured_tvman' || this.charId === 'injured_titan') && this.pInjuredHeldOrb !== null,
+      injuredTitanDualLaserActive: this.charId === 'injured_titan' && this.pInjuredTitanDualLaserActive,
+      injuredTitanYouAreMineRemaining: this.charId === 'injured_titan' ? this.pInjuredTitanYouAreMineTimer : 0,
       bruteAssistUsed: this.charId === 'brute' && this.pBruteAssistUsed,
       clockmanTimeStopRemaining: this.charId === 'clockman' ? this.pClockTimeStopTimer : 0,
       clockmanShurikenCount: this.charId === 'clockman' ? this.clockShurikens.length : 0,

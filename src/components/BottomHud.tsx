@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { CHARACTERS } from '../data/roster';
 import { CharacterId, HudSnapshot } from '../types/game';
+import { SkillIcon } from './SkillIcon';
 
 interface BottomHudProps {
   charId: CharacterId;
@@ -72,6 +73,14 @@ export const BottomHud: React.FC<BottomHudProps> = ({
     setKnobOffset({ x: 0, y: 0 });
     onJoystickMove(0, 0);
   };
+
+  const iconSizeClass = isEightSkills
+    ? 'w-4 h-4 sm:w-5 sm:h-5'
+    : isSevenSkills
+      ? 'w-4 h-4 sm:w-5 sm:h-5'
+      : isSixSkills
+        ? 'w-5 h-5 sm:w-6 sm:h-6'
+        : 'w-6 h-6 sm:w-7 sm:h-7';
 
   return (
     <div className="bottom-hud-root pointer-events-none fixed bottom-0 left-0 right-0 z-10 p-1.5 sm:p-2.5 flex justify-between items-end">
@@ -159,6 +168,33 @@ export const BottomHud: React.FC<BottomHudProps> = ({
             )}
           </div>
         )}
+        {charId === 'injured_titan' &&
+          (hud.injuredTitanDualLaserActive ||
+            hud.injuredAbsorbActive ||
+            hud.injuredHasOrb ||
+            (hud.injuredTitanYouAreMineRemaining ?? 0) > 0) && (
+            <div className="flex flex-wrap justify-end gap-1">
+              {(hud.injuredTitanYouAreMineRemaining ?? 0) > 0 && (
+                <div className="px-2 py-0.5 bg-red-600/30 border border-red-400/85 text-[10px] font-display font-bold text-red-100 tracking-wide uppercase">
+                  YOU&apos;RE MINE: {(hud.injuredTitanYouAreMineRemaining ?? 0).toFixed(1)}с
+                </div>
+              )}
+              {hud.injuredTitanDualLaserActive && (
+                <div className="px-2 py-0.5 bg-sky-500/25 border border-sky-400/80 text-[10px] font-display font-bold text-sky-200 tracking-wide uppercase">
+                  ⚡ Лазеры активны (нажмите ПКМ/Q для выкл)
+                </div>
+              )}
+              {hud.injuredHasOrb ? (
+                <div className="px-2 py-0.5 bg-cyan-500/25 border border-cyan-300/85 text-[10px] font-display font-bold text-cyan-100 tracking-wide uppercase">
+                  💠 Орб в клешне (нажмите F/5 чтобы бросить)
+                </div>
+              ) : hud.injuredAbsorbActive ? (
+                <div className="px-2 py-0.5 bg-cyan-500/20 border border-cyan-400/80 text-[10px] font-display font-bold text-cyan-200 tracking-wide uppercase">
+                  🌀 Поглощение активно (нажмите для выкл)
+                </div>
+              ) : null}
+            </div>
+          )}
         {charId === 'clockman' && ((hud.clockmanTimeStopRemaining ?? 0) > 0 || (hud.clockmanShurikenCount ?? 0) > 0) && (
           <div className="flex flex-wrap justify-end gap-1">
             {(hud.clockmanTimeStopRemaining ?? 0) > 0 && (
@@ -179,15 +215,23 @@ export const BottomHud: React.FC<BottomHudProps> = ({
             const maxCd = hud.maxCooldowns[idx] || 1;
             const isInfinite = !Number.isFinite(cd);
             const isSpeakerCoreToggleOn = charId === 'speakerman' && idx === 2 && Boolean(hud.speakermanCoreLaserActive);
+            const isInjuredTitanLaserToggleOn =
+              charId === 'injured_titan' && idx === 1 && Boolean(hud.injuredTitanDualLaserActive);
             const isInjuredAbsorbToggleOn =
-              charId === 'injured_tvman' && idx === 2 && Boolean(hud.injuredAbsorbActive);
-            const isInjuredHasOrb = charId === 'injured_tvman' && idx === 2 && Boolean(hud.injuredHasOrb);
+              ((charId === 'injured_tvman' && idx === 2) || (charId === 'injured_titan' && idx === 4)) &&
+              Boolean(hud.injuredAbsorbActive);
+            const isInjuredHasOrb =
+              ((charId === 'injured_tvman' && idx === 2) || (charId === 'injured_titan' && idx === 4)) &&
+              Boolean(hud.injuredHasOrb);
+            const isYouAreMineActive =
+              charId === 'injured_titan' && idx === 2 && (hud.injuredTitanYouAreMineRemaining ?? 0) > 0;
             const isTvmanAbsorbActive = charId === 'tvman' && idx === 7 && Boolean(hud.tvmanAbsorbActive);
             const isBruteAssistUsed = charId === 'brute' && idx === 4 && Boolean(hud.bruteAssistUsed);
             const isClockTimeStopActive = charId === 'clockman' && idx === 1 && (hud.clockmanTimeStopRemaining ?? 0) > 0;
-            const isToggleActive = isSpeakerCoreToggleOn || isInjuredAbsorbToggleOn;
+            const isToggleActive = isSpeakerCoreToggleOn || isInjuredTitanLaserToggleOn || isInjuredAbsorbToggleOn;
             const isJetpackRestricted =
-              charId === 'speakerman' && Boolean(hud.speakermanJetpackActive) && idx !== 2 && idx !== 4;
+              (charId === 'speakerman' && Boolean(hud.speakermanJetpackActive) && idx !== 2 && idx !== 4) ||
+              (charId === 'injured_titan' && (hud.injuredTitanYouAreMineRemaining ?? 0) > 0);
             const onCooldown = isBruteAssistUsed || isInfinite || (cd > 0.05 && !isToggleActive);
             const isDisabled = onCooldown || isJetpackRestricted;
             const pct = isBruteAssistUsed || isInfinite
@@ -195,6 +239,8 @@ export const BottomHud: React.FC<BottomHudProps> = ({
               : onCooldown
                 ? Math.min(100, (cd / (Number.isFinite(maxCd) ? maxCd : 1)) * 100)
                 : 0;
+
+            const accentColor = skill.color || '#38bdf8';
 
             return (
               <button
@@ -206,46 +252,98 @@ export const BottomHud: React.FC<BottomHudProps> = ({
                 }}
                 disabled={isDisabled}
                 title={`${skill.name} (${skill.keyHint})`}
-                className={`skill-btn clip-chamfer-sm relative overflow-hidden ${
+                style={{
+                  background: isDisabled
+                    ? 'rgba(2, 6, 23, 0.94)'
+                    : `radial-gradient(circle at 50% 30%, ${accentColor}28 0%, rgba(2, 6, 23, 0.96) 80%)`,
+                  borderColor: isSpeakerCoreToggleOn || isYouAreMineActive
+                    ? '#f87171'
+                    : isInjuredTitanLaserToggleOn
+                      ? '#38bdf8'
+                      : isInjuredHasOrb
+                        ? charId === 'injured_titan'
+                          ? '#22d3ee'
+                          : '#e879f9'
+                        : isInjuredAbsorbToggleOn
+                          ? charId === 'injured_titan'
+                            ? '#38bdf8'
+                            : '#c084fc'
+                          : isTvmanAbsorbActive
+                            ? '#4ade80'
+                            : isClockTimeStopActive
+                              ? '#cbd5e1'
+                              : isDisabled
+                                ? '#334155'
+                                : accentColor,
+                }}
+                className={`skill-btn clip-chamfer-sm relative overflow-hidden transition-transform active:scale-95 ${
                   isEightSkills
-                    ? 'w-[40px] h-[44px] sm:w-[50px] sm:h-[54px]'
+                    ? 'w-[42px] h-[46px] sm:w-[52px] sm:h-[56px]'
                     : isSevenSkills
-                      ? 'w-[44px] h-[46px] sm:w-[56px] sm:h-[58px]'
+                      ? 'w-[45px] h-[48px] sm:w-[58px] sm:h-[60px]'
                       : isSixSkills
-                        ? 'w-[48px] h-[48px] sm:w-[60px] sm:h-[60px]'
-                        : 'w-[56px] h-[56px] sm:w-[64px] sm:h-[64px]'
-                } bg-slate-950/95 border-2 flex flex-col items-center justify-center cursor-pointer select-none ${
-                  isSpeakerCoreToggleOn
-                    ? 'border-red-400 bg-red-950/80 ring-2 ring-red-400/50 animate-pulse'
-                    : isInjuredHasOrb
-                      ? 'border-fuchsia-400 bg-fuchsia-950/80 ring-2 ring-fuchsia-400/50 animate-pulse'
-                      : isInjuredAbsorbToggleOn
-                        ? 'border-purple-400 bg-purple-950/80 ring-2 ring-purple-400/50 animate-pulse'
-                        : isTvmanAbsorbActive
-                          ? 'border-emerald-400 bg-emerald-950/80 ring-2 ring-emerald-400/50 animate-pulse'
-                          : isClockTimeStopActive
-                            ? 'border-slate-200 bg-slate-800/90 ring-2 ring-slate-300/60 animate-pulse'
-                            : isDisabled
-                              ? 'border-slate-700 opacity-60 cursor-not-allowed'
-                              : isBattleMode
-                                ? 'border-amber-400 hover:border-amber-200'
-                                : charId === 'tvman' || charId === 'injured_tvman'
-                                  ? 'border-purple-400 hover:border-purple-200'
-                                  : charId === 'speakerman'
-                                    ? 'border-red-500 hover:border-red-300'
-                                    : charId === 'clockman'
-                                      ? 'border-amber-400 hover:border-amber-200'
-                                      : 'border-teal-400 hover:border-teal-200'
+                        ? 'w-[50px] h-[50px] sm:w-[62px] sm:h-[62px]'
+                        : 'w-[58px] h-[58px] sm:w-[66px] sm:h-[66px]'
+                } border-2 flex flex-col items-center justify-center cursor-pointer select-none shadow-[2px_2px_0px_#020617] ${
+                  isSpeakerCoreToggleOn || isYouAreMineActive
+                    ? 'ring-2 ring-red-400/60 animate-pulse'
+                    : isInjuredTitanLaserToggleOn
+                      ? 'ring-2 ring-sky-400/70 animate-pulse'
+                      : isInjuredHasOrb
+                        ? charId === 'injured_titan'
+                          ? 'ring-2 ring-cyan-300/70 animate-pulse'
+                          : 'ring-2 ring-fuchsia-400/60 animate-pulse'
+                        : isInjuredAbsorbToggleOn
+                          ? charId === 'injured_titan'
+                            ? 'ring-2 ring-sky-400/60 animate-pulse'
+                            : 'ring-2 ring-purple-400/60 animate-pulse'
+                          : isTvmanAbsorbActive
+                            ? 'ring-2 ring-emerald-400/60 animate-pulse'
+                            : isClockTimeStopActive
+                              ? 'ring-2 ring-slate-300/60 animate-pulse'
+                              : isDisabled
+                                ? 'opacity-65 cursor-not-allowed'
+                                : 'hover:brightness-125'
                 }`}
               >
+                {/* Tactical Corner Keycap Badge */}
+                <span className="absolute top-0.5 right-1 z-20 font-mono text-[7px] sm:text-[8px] font-black text-slate-400/90 leading-none select-none pointer-events-none">
+                  {isBruteAssistUsed ? '1/1' : isInfinite ? '∞' : skill.keyHint}
+                </span>
+
+                {/* Cooldown Dark Overlay with Top Laser Edge */}
                 {onCooldown && (
                   <div
-                    className="absolute bottom-0 left-0 right-0 bg-slate-900/85 pointer-events-none"
+                    className="absolute bottom-0 left-0 right-0 bg-slate-950/85 pointer-events-none z-10 transition-[height] duration-75"
                     style={{ height: `${pct}%` }}
-                  />
+                  >
+                    <div
+                      className="absolute top-0 left-0 right-0 h-[1.5px] opacity-90 shadow-[0_0_4px]"
+                      style={{ backgroundColor: accentColor }}
+                    />
+                  </div>
                 )}
-                <span className="relative z-10 text-base sm:text-lg leading-none">{skill.icon}</span>
-                <span className="relative z-10 text-[9px] sm:text-[10px] font-bold text-slate-100 leading-tight mt-0.5 truncate max-w-[92%]">
+
+                {/* Cyber Vector Skill Icon */}
+                <div className="relative z-10 transition-transform duration-100 mb-0.5">
+                  <SkillIcon
+                    id={skill.id}
+                    color={accentColor}
+                    fallbackEmoji={skill.icon}
+                    className={iconSizeClass}
+                    active={isToggleActive || isClockTimeStopActive || isTvmanAbsorbActive}
+                  />
+                </div>
+
+                {/* Skill Name / Cooldown Status Label */}
+                <span
+                  className={`relative z-20 text-[8.5px] sm:text-[9.5px] font-black leading-none truncate max-w-[94%] ${
+                    onCooldown ? 'text-amber-300 font-mono' : 'text-slate-100 font-display tracking-tight'
+                  }`}
+                  style={{
+                    textShadow: '0 1px 2px #020617',
+                  }}
+                >
                   {isBruteAssistUsed
                     ? 'Исп.'
                     : isInfinite
@@ -261,9 +359,6 @@ export const BottomHud: React.FC<BottomHudProps> = ({
                               : isJetpackRestricted
                                 ? 'Блок'
                                 : skill.shortLabel}
-                </span>
-                <span className="relative z-10 text-[8px] font-mono-num text-slate-400 leading-none">
-                  {isBruteAssistUsed ? '1/1' : isInfinite ? '∞' : skill.keyHint}
                 </span>
               </button>
             );

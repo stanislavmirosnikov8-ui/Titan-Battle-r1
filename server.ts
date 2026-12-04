@@ -69,6 +69,7 @@ const UNIT_DISPLAY_NAMES: Record<string, string> = {
   tvman: 'Upgrade Titan TV Man',
   speakerman: 'Upgrade Titan Speaker Man',
   injured_tvman: 'Injured Upgrade Titan TV Man',
+  injured_titan: 'Injured Titan Camera Man',
   clockman: 'Titan Clock Man',
 };
 
@@ -151,6 +152,18 @@ const UNIT_ALIASES: Record<string, string> = {
   'раненый твмен': 'injured_tvman',
   'раненый титан тв мен': 'injured_tvman',
   'поврежденный тв мен': 'injured_tvman',
+
+  injured_titan: 'injured_titan',
+  'injured titan': 'injured_titan',
+  'injured titan camera man': 'injured_titan',
+  'injured titan cameraman': 'injured_titan',
+  'injured utcm': 'injured_titan',
+  'injured cameraman': 'injured_titan',
+  'раненый титан камерамен': 'injured_titan',
+  'раненый титан камера мен': 'injured_titan',
+  'раненый камерамен': 'injured_titan',
+  'раненый камера мен': 'injured_titan',
+  'поврежденный титан камерамен': 'injured_titan',
 
   clockman: 'clockman',
   'clock man': 'clockman',
@@ -1229,6 +1242,9 @@ async function startServer() {
       tvmanDamage: 0,
       juggernautKilledByTvman: false,
       tvmanAchievementUnlocked: false,
+      titanDamage: 0,
+      juggernautKilledByTitan: false,
+      titanAchievementUnlocked: false,
       playtimeSeconds: 0,
       claimedGrantIds: [],
       updatedAt: 0,
@@ -1308,6 +1324,9 @@ async function startServer() {
       tvmanDamage: 0,
       juggernautKilledByTvman: false,
       tvmanAchievementUnlocked: false,
+      titanDamage: 0,
+      juggernautKilledByTitan: false,
+      titanAchievementUnlocked: false,
       playtimeSeconds: 0,
       claimedGrantIds: [],
       updatedAt: 0,
@@ -1347,6 +1366,18 @@ async function startServer() {
       existing.tvmanAchievementUnlocked ||
       incoming.tvmanAchievementUnlocked ||
       (nextTvmanDamage >= 6500 && nextJuggKilled)
+    );
+    const nextTitanDamage = Math.max(
+      existing.titanDamage || 0,
+      typeof incoming.titanDamage === 'number' && isFinite(incoming.titanDamage) && incoming.titanDamage >= 0
+        ? Math.min(1_000_000_000, Math.floor(incoming.titanDamage))
+        : 0
+    );
+    const nextDetainerKilledByTitan = Boolean(existing.juggernautKilledByTitan || incoming.juggernautKilledByTitan);
+    const nextTitanAchievement = Boolean(
+      existing.titanAchievementUnlocked ||
+      incoming.titanAchievementUnlocked ||
+      (nextTitanDamage >= 6500 && nextDetainerKilledByTitan)
     );
 
     const mergedUnlocked: Record<string, boolean> = {
@@ -1393,6 +1424,9 @@ async function startServer() {
       tvmanDamage: nextTvmanDamage,
       juggernautKilledByTvman: nextJuggKilled,
       tvmanAchievementUnlocked: nextTvAchievement,
+      titanDamage: nextTitanDamage,
+      juggernautKilledByTitan: nextDetainerKilledByTitan,
+      titanAchievementUnlocked: nextTitanAchievement,
       playtimeSeconds: nextPlaytimeSeconds,
       claimedGrantIds: mergedClaimedIds,
       updatedAt: Math.max(existingUpdatedAt, incomingUpdatedAt),

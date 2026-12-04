@@ -6,7 +6,8 @@ type SampleKey =
   | 'speakerWave'
   | 'speakerJetpack'
   | 'clockmanSfx'
-  | 'clockmanTimeStop';
+  | 'clockmanTimeStop'
+  | 'youAreMine';
 export type BgmMode = 'menu' | 'battle' | 'clockman_battle' | 'none';
 
 const SAMPLE_URLS: Record<SampleKey, string> = {
@@ -18,6 +19,7 @@ const SAMPLE_URLS: Record<SampleKey, string> = {
   speakerJetpack: './assets/aistudio/Voicy_UTSM_Jetpack_4cbc8aa6.mp3',
   clockmanSfx: './assets/aistudio/clockman-titan-sound-effect_iuOiRM7_c95f8ad4.mp3',
   clockmanTimeStop: './assets/aistudio/the-sound-of-time-slowing-down_deba16b4.mp3',
+  youAreMine: './assets/aistudio/your-mine_e30b9844.mp3',
 };
 
 const BGM_URLS: Record<Exclude<BgmMode, 'none'>, string> = {
@@ -429,6 +431,19 @@ export class SoundFX {
     });
     if (!played) {
       this.dash();
+    }
+  }
+
+  public youAreMine() {
+    const played = this.playSample('youAreMine', {
+      offset: 0,
+      gain: 0.75,
+      fadeIn: 0.01,
+      fadeOut: 0.25,
+      minInterval: 1.0,
+    });
+    if (!played) {
+      this.playTone(150, 300, 0.6, 'sawtooth', 0.25);
     }
   }
 

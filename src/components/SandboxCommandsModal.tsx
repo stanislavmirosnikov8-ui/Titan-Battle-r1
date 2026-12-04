@@ -13,6 +13,7 @@ const ALL_CHARACTER_IDS: CharacterId[] = [
   'videotaper',
   'brute',
   'titan',
+  'injured_titan',
   'pcman',
   'executioner',
   'tvman',

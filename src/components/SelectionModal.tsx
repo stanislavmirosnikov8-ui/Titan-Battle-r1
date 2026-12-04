@@ -7,6 +7,7 @@ import {
   CLOCKMAN_UNLOCK_PLAYTIME_SECONDS,
   UserProfile,
   isTvmanAchievementUnlocked,
+  isInjuredTitanAchievementUnlocked,
 } from '../utils/userProfile';
 
 interface PreviewCanvasProps {
@@ -60,9 +61,13 @@ export const PreviewCanvas: React.FC<PreviewCanvasProps> = ({ kind, id, active =
 
 interface LobbyDioramaCanvasProps {
   articulatedKnees?: boolean;
+  maxFps?: number;
 }
 
-const LobbyDioramaCanvas: React.FC<LobbyDioramaCanvasProps> = ({ articulatedKnees = false }) => {
+const LobbyDioramaCanvas: React.FC<LobbyDioramaCanvasProps> = ({
+  articulatedKnees = false,
+  maxFps = 0,
+}) => {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -91,8 +96,11 @@ const LobbyDioramaCanvas: React.FC<LobbyDioramaCanvasProps> = ({ articulatedKnee
     const start = performance.now();
     let lastDraw = 0;
 
+    const minInterval = maxFps > 0 ? 1000 / maxFps : 0;
+    const tolerance = minInterval > 0 ? Math.min(1.5, minInterval * 0.12) : 0;
+
     const tick = (now: number) => {
-      if (canvasRef.current && now - lastDraw >= 32) {
+      if (canvasRef.current && (minInterval === 0 || now - lastDraw >= minInterval - tolerance)) {
         lastDraw = now;
         const t = (now - start) / 1000;
         drawLobbyDiorama(canvasRef.current, t, articulatedKnees);
@@ -113,7 +121,7 @@ const LobbyDioramaCanvas: React.FC<LobbyDioramaCanvasProps> = ({ articulatedKnee
       observer.disconnect();
       unsub();
     };
-  }, [articulatedKnees]);
+  }, [articulatedKnees, maxFps]);
 
   return (
     <div ref={wrapRef} className="w-full h-full">
@@ -132,6 +140,7 @@ interface SelectionModalProps {
   userProfile?: UserProfile;
   oldGt4Model?: boolean;
   articulatedKnees?: boolean;
+  maxFps?: number;
   playtimeSeconds?: number;
   unlockedChars: Record<string, boolean>;
   onSelectCharAndPlay: (charId: CharacterId) => void;
@@ -156,6 +165,7 @@ export const SelectionModal: React.FC<SelectionModalProps> = ({
   userProfile,
   oldGt4Model = false,
   articulatedKnees = false,
+  maxFps = 0,
   playtimeSeconds = 0,
   unlockedChars,
   onSelectCharAndPlay,
@@ -181,7 +191,7 @@ export const SelectionModal: React.FC<SelectionModalProps> = ({
     <div className="fixed inset-0 z-40 bg-slate-950/90 bg-tactical-grid backdrop-blur-sm flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 sm:gap-4 p-2 sm:p-4 overflow-y-auto sm:overflow-hidden">
       {/* Left Side: Animated Titan Trio Diorama (Upgrade Titan Cameraman + Upgrade Titan Speaker Man + Upgrade Titan TV Man, equal height) */}
       <div className="relative w-full sm:w-[40%] lg:w-[44%] h-44 sm:h-[88vh] shrink-0 flex items-center justify-center pointer-events-none">
-        <LobbyDioramaCanvas articulatedKnees={articulatedKnees} />
+        <LobbyDioramaCanvas articulatedKnees={articulatedKnees} maxFps={maxFps} />
       </div>
 
       {/* Right Side: Character & Boss Selection Menu */}
@@ -325,6 +335,48 @@ export const SelectionModal: React.FC<SelectionModalProps> = ({
                       </div>
                     </div>
                   </div>
+
+                  {char.id === 'titan' &&
+                    (Boolean(unlockedChars['injured_titan']) ||
+                      isInjuredTitanAchievementUnlocked(userProfile?.id ?? 'guest')) &&
+                    (() => {
+                      const isInjuredTitanUnlocked = Boolean(unlockedChars['injured_titan']);
+                      const injuredTitanPrice = 5500;
+                      const canAffordInjuredTitan = coins >= injuredTitanPrice;
+                      return (
+                        <div className="mb-2 pt-2 border-t border-sky-500/30">
+                          {isInjuredTitanUnlocked ? (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onSelectCharAndPlay('injured_titan');
+                              }}
+                              className="arcade-btn w-full py-1.5 bg-sky-600 hover:bg-sky-500 border border-sky-300 text-white font-display text-xs tracking-wider uppercase cursor-pointer"
+                            >
+                              ▶ ИГРАТЬ (Injured Titan Camera Man)
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onUnlockChar('injured_titan');
+                              }}
+                              disabled={!canAffordInjuredTitan}
+                              className={`arcade-btn w-full py-1.5 font-display text-xs tracking-wider uppercase flex items-center justify-center gap-1 ${
+                                canAffordInjuredTitan
+                                  ? 'bg-amber-400 hover:bg-amber-300 text-slate-950 cursor-pointer'
+                                  : 'bg-slate-800 border border-slate-600 text-slate-400 cursor-not-allowed'
+                              }`}
+                            >
+                              <span>🔓 КУПИТЬ Injured Titan Camera Man</span>
+                              <span className="font-mono-num font-black">({injuredTitanPrice} 🪙)</span>
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })()}
 
                   {char.id === 'tvman' &&
                     (Boolean(unlockedChars['injured_tvman']) ||

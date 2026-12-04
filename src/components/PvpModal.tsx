@@ -34,9 +34,11 @@ export const PvpModal: React.FC<PvpModalProps> = ({
   const [copied, setCopied] = useState(false);
   const [loading, setLoading] = useState(false);
 
-  const availableChars = unlockedChars['injured_tvman']
-    ? [...CHARACTER_LIST, CHARACTERS.injured_tvman]
-    : CHARACTER_LIST;
+  const availableChars = [
+    ...CHARACTER_LIST,
+    ...(unlockedChars['injured_titan'] ? [CHARACTERS.injured_titan] : []),
+    ...(unlockedChars['injured_tvman'] ? [CHARACTERS.injured_tvman] : []),
+  ];
   const ownedChars = availableChars.filter((c) => Boolean(unlockedChars[c.id]));
   const safeSelectedChar: CharacterId = unlockedChars[selectedChar]
     ? selectedChar

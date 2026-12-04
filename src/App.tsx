@@ -41,6 +41,10 @@ import {
   markJuggernautKilledByTvman,
   isTvmanAchievementUnlocked,
   unlockTvmanAchievement,
+  addTitanDamage,
+  markDetainerKilledByTitan,
+  isInjuredTitanAchievementUnlocked,
+  unlockInjuredTitanAchievement,
   UserProfile,
 } from './utils/userProfile';
 
@@ -93,6 +97,14 @@ export default function App() {
       return localStorage.getItem('titan_arena_show_fps') === 'true';
     } catch {
       return false;
+    }
+  });
+  const [maxFps, setMaxFps] = useState<number>(() => {
+    try {
+      const raw = Number(localStorage.getItem('titan_arena_max_fps') ?? '0');
+      return [0, 30, 60, 120, 220].includes(raw) ? raw : 0;
+    } catch {
+      return 0;
     }
   });
   const [autoAim, setAutoAim] = useState(() => {
@@ -321,6 +333,10 @@ export default function App() {
   }, [clockmanSkipFar]);
 
   useEffect(() => {
+    engineRef.current?.setMaxFps(maxFps);
+  }, [maxFps]);
+
+  useEffect(() => {
     if (phase === 'MENU') {
       sfxRef.current.setBgmMode('menu', false);
     } else if (phase === 'PLAYING') {
@@ -371,6 +387,22 @@ export default function App() {
             updatedAt: Date.now(),
           });
         }
+        if (result.charId === 'titan' && !result.pvpOpponentName) {
+          if (result.damageDealt > 0) {
+            addTitanDamage(userProfile.id, result.damageDealt);
+          }
+          if (result.enemyId === 'detainer' && result.outcome === 'VICTORY') {
+            markDetainerKilledByTitan(userProfile.id);
+          }
+          if (isInjuredTitanAchievementUnlocked(userProfile.id)) {
+            unlockInjuredTitanAchievement(userProfile.id);
+          }
+          const updatedSnapshot = buildLocalProfileSnapshot(userProfile.id);
+          saveProfileEverywhere(userProfile.id, {
+            ...updatedSnapshot,
+            updatedAt: Date.now(),
+          });
+        }
         if (result.outcome === 'VICTORY' && !result.pvpOpponentName) {
           awardVictoryCoinRef.current(result.enemyId);
         }
@@ -380,6 +412,7 @@ export default function App() {
     engine.setOldGt4Model(oldGt4Model);
     engine.setAutoAim(autoAim);
     engine.setClockmanSkipFar(clockmanSkipFar);
+    engine.setMaxFps(maxFps);
     engineRef.current = engine;
 
     const resizeCanvas = () => {
@@ -694,6 +727,9 @@ export default function App() {
       tvmanDamage: Math.max(currentSnapshot.tvmanDamage, parsed.tvmanDamage),
       juggernautKilledByTvman: currentSnapshot.juggernautKilledByTvman || parsed.juggernautKilledByTvman,
       tvmanAchievementUnlocked: currentSnapshot.tvmanAchievementUnlocked || parsed.tvmanAchievementUnlocked,
+      titanDamage: Math.max(currentSnapshot.titanDamage, parsed.titanDamage || 0),
+      juggernautKilledByTitan: currentSnapshot.juggernautKilledByTitan || Boolean(parsed.juggernautKilledByTitan),
+      titanAchievementUnlocked: currentSnapshot.titanAchievementUnlocked || Boolean(parsed.titanAchievementUnlocked),
       playtimeSeconds: Math.max(currentSnapshot.playtimeSeconds || 0, parsed.playtimeSeconds || 0),
       claimedGrantIds: currentSnapshot.claimedGrantIds,
       updatedAt: Date.now(),
@@ -741,6 +777,16 @@ export default function App() {
       return next;
     });
   }, []);
+
+  const handleChangeMaxFps = useCallback((fps: number) => {
+    const normalized = [0, 30, 60, 120, 220].includes(fps) ? fps : 0;
+    setMaxFps(normalized);
+    try {
+      localStorage.setItem('titan_arena_max_fps', String(normalized));
+    } catch {}
+  }, []);
+
+  const getEngineFps = useCallback(() => engineRef.current?.getRenderedFps() ?? null, []);
 
   const handleToggleAutoAim = useCallback(() => {
     setAutoAim((prev) => {
@@ -843,7 +889,14 @@ export default function App() {
         />
       </div>
 
-      {showFps && <FpsCounter phase={phase} forceLandscape={forceLandscape} />}
+      {showFps && (
+        <FpsCounter
+          phase={phase}
+          forceLandscape={forceLandscape}
+          maxFps={maxFps}
+          getEngineFps={getEngineFps}
+        />
+      )}
 
       <SelectionModal
         phase={phase}
@@ -855,6 +908,7 @@ export default function App() {
         userProfile={userProfile}
         oldGt4Model={oldGt4Model}
         articulatedKnees={articulatedKnees}
+        maxFps={maxFps}
         playtimeSeconds={playtimeSeconds}
         unlockedChars={unlockedChars}
         onSelectCharAndPlay={(charId) => startBattle(charId, selectedEnemy)}
@@ -944,6 +998,7 @@ export default function App() {
         articulatedKnees={articulatedKnees}
         oldGt4Model={oldGt4Model}
         showFps={showFps}
+        maxFps={maxFps}
         autoAim={autoAim}
         clockmanSkipFar={clockmanSkipFar}
         currentNickname={customNickname || userProfile.displayName}
@@ -955,6 +1010,7 @@ export default function App() {
         onToggleArticulatedKnees={handleToggleArticulatedKnees}
         onToggleOldGt4Model={handleToggleOldGt4Model}
         onToggleShowFps={handleToggleShowFps}
+        onChangeMaxFps={handleChangeMaxFps}
         onToggleAutoAim={handleToggleAutoAim}
         onToggleClockmanSkipFar={handleToggleClockmanSkipFar}
         onSaveNickname={handleSaveNickname}

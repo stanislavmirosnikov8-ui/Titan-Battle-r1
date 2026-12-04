@@ -3,6 +3,9 @@ import {
   loadTvmanDamage,
   isJuggernautKilledByTvman,
   isTvmanAchievementUnlocked,
+  loadTitanDamage,
+  isDetainerKilledByTitan,
+  isInjuredTitanAchievementUnlocked,
 } from '../utils/userProfile';
 
 interface AchievementsModalProps {
@@ -24,15 +27,77 @@ export const AchievementsModal: React.FC<AchievementsModalProps> = ({
   const progress = Math.min(6500, totalDamage);
   const progressPercent = Math.min(100, (progress / 6500) * 100);
 
+  const titanDamage = loadTitanDamage(userId);
+  const detainerKilled = isDetainerKilledByTitan(userId);
+  const titanUnlocked = isInjuredTitanAchievementUnlocked(userId);
+  const titanProgress = Math.min(6500, titanDamage);
+  const titanProgressPercent = Math.min(100, (titanProgress / 6500) * 100);
+
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="relative max-w-md w-full bg-slate-900 border-2 border-purple-400 clip-chamfer p-5 text-center shadow-[6px_6px_0px_#020617]">
+      <div className="relative max-w-md w-full max-h-[88vh] overflow-y-auto bg-slate-900 border-2 border-purple-400 clip-chamfer p-5 text-center shadow-[6px_6px_0px_#020617]">
         <div className="pointer-events-none absolute inset-0 bg-scanlines opacity-50" />
         <div className="relative z-10">
           <h2 className="font-display text-lg font-black text-purple-300 uppercase mb-4">
             🏆 ДОСТИЖЕНИЯ
           </h2>
 
+          {/* Camera Titan Achievement */}
+          <div className="bg-slate-950 border-2 border-sky-700/80 p-3.5 mb-3 text-left clip-chamfer-sm">
+            <div className="flex items-center justify-between mb-2">
+              <span className="font-display text-sm font-bold text-sky-200">
+                Мастер Камер
+              </span>
+              <span
+                className={`text-xs font-display px-2 py-0.5 clip-chamfer-sm font-black ${
+                  titanUnlocked
+                    ? 'bg-emerald-500/20 border border-emerald-400 text-emerald-300'
+                    : 'bg-amber-500/20 border border-amber-400 text-amber-300'
+                }`}
+              >
+                {titanUnlocked ? '✅ ПОЛУЧЕНО' : '🔒 НЕ ПОЛУЧЕНО'}
+              </span>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <p className="text-xs text-slate-300 mb-1.5">
+                  1. Нанести 6500 урона за Upgrade Titan Camera Man
+                </p>
+                <div className="w-full bg-slate-800 h-3 border border-slate-600 rounded-none overflow-hidden relative">
+                  <div
+                    className="h-full bg-sky-500 transition-all duration-300"
+                    style={{ width: `${titanProgressPercent}%` }}
+                  />
+                </div>
+                <div className="flex justify-between text-[11px] font-mono-num text-slate-400 mt-1">
+                  <span>{titanProgress} / 6500 урона</span>
+                  <span>{Math.round(titanProgressPercent)}%</span>
+                </div>
+              </div>
+
+              <div className="pt-2 border-t border-slate-800 flex items-center justify-between gap-2">
+                <span className="text-xs text-slate-300">
+                  2. Убить Astro Deteiner за Upgrade Titan Camera Man
+                </span>
+                <span
+                  className={`shrink-0 text-[11px] font-mono-num font-bold px-2 py-0.5 border ${
+                    detainerKilled
+                      ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-300'
+                      : 'bg-slate-800 border-slate-600 text-slate-400'
+                  }`}
+                >
+                  {detainerKilled ? '1 / 1 ✅' : '0 / 1'}
+                </span>
+              </div>
+            </div>
+
+            <div className="mt-3 pt-2 border-t border-slate-800 text-[11px] text-sky-300 font-medium">
+              Награда: открывает Injured Titan Camera Man (5500 🪙)
+            </div>
+          </div>
+
+          {/* TV Man Achievement */}
           <div className="bg-slate-950 border-2 border-slate-700 p-3.5 mb-4 text-left clip-chamfer-sm">
             <div className="flex items-center justify-between mb-2">
               <span className="font-display text-sm font-bold text-white">

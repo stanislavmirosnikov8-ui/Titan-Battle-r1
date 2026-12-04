@@ -13,6 +13,9 @@ export interface CloudPlayerProfile {
   tvmanDamage: number;
   juggernautKilledByTvman: boolean;
   tvmanAchievementUnlocked: boolean;
+  titanDamage: number;
+  juggernautKilledByTitan: boolean;
+  titanAchievementUnlocked: boolean;
   playtimeSeconds?: number;
   claimedGrantIds?: string[];
   updatedAt: number;
@@ -30,6 +33,7 @@ const VALID_CHARACTER_IDS = new Set([
   'speakerman',
   'injured_tvman',
   'clockman',
+  'injured_titan',
 ]);
 
 const API_BASE = (
@@ -359,6 +363,18 @@ export function getAchievementStorageKey(userId: string): string {
   return `titan_achievement_tv_master_${userId}`;
 }
 
+export function getTitanDamageStorageKey(userId: string): string {
+  return `titan_titan_damage_${userId}`;
+}
+
+export function getDetainerKilledStorageKey(userId: string): string {
+  return `titan_detainer_killed_titan_${userId}`;
+}
+
+export function getInjuredTitanAchievementStorageKey(userId: string): string {
+  return `titan_achievement_injured_titan_${userId}`;
+}
+
 export function loadTvmanDamage(userId: string): number {
   if (typeof window === 'undefined') return 0;
   try {
@@ -423,6 +439,63 @@ export function unlockTvmanAchievement(userId: string): void {
   } catch {}
 }
 
+export function loadTitanDamage(userId: string): number {
+  if (typeof window === 'undefined') return 0;
+  try {
+    const raw = localStorage.getItem(getTitanDamageStorageKey(userId));
+    if (raw) {
+      const parsed = parseInt(raw, 10);
+      if (!isNaN(parsed)) return parsed;
+    }
+  } catch {}
+  return 0;
+}
+
+export function addTitanDamage(userId: string, amount: number): number {
+  if (typeof window === 'undefined') return 0;
+  try {
+    const current = loadTitanDamage(userId);
+    const next = current + Math.max(0, amount);
+    localStorage.setItem(getTitanDamageStorageKey(userId), String(next));
+    return next;
+  } catch {
+    return 0;
+  }
+}
+
+export function isDetainerKilledByTitan(userId: string): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return localStorage.getItem(getDetainerKilledStorageKey(userId)) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function markDetainerKilledByTitan(userId: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(getDetainerKilledStorageKey(userId), 'true');
+  } catch {}
+}
+
+export function isInjuredTitanAchievementUnlocked(userId: string): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    if (localStorage.getItem(getInjuredTitanAchievementStorageKey(userId)) === 'true') return true;
+    return loadTitanDamage(userId) >= 6500 && isDetainerKilledByTitan(userId);
+  } catch {
+    return false;
+  }
+}
+
+export function unlockInjuredTitanAchievement(userId: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(getInjuredTitanAchievementStorageKey(userId), 'true');
+  } catch {}
+}
+
 export function getPlaytimeStorageKey(userId: string): string {
   return `titan_playtime_seconds_${userId}`;
 }
@@ -482,6 +555,9 @@ export function buildLocalProfileSnapshot(userId: string): CloudPlayerProfile {
     tvmanDamage: loadTvmanDamage(userId),
     juggernautKilledByTvman: isJuggernautKilledByTvman(userId),
     tvmanAchievementUnlocked: isTvmanAchievementUnlocked(userId),
+    titanDamage: loadTitanDamage(userId),
+    juggernautKilledByTitan: isDetainerKilledByTitan(userId),
+    titanAchievementUnlocked: isInjuredTitanAchievementUnlocked(userId),
     playtimeSeconds,
     claimedGrantIds: loadClaimedGrantIds(userId),
     updatedAt: loadLocalUpdatedAt(userId) || Date.now(),
@@ -510,6 +586,17 @@ export function applyProfileLocally(userId: string, profile: CloudPlayerProfile)
   }
   if (profile.tvmanAchievementUnlocked) {
     unlockTvmanAchievement(userId);
+  }
+  if (typeof profile.titanDamage === 'number') {
+    try {
+      localStorage.setItem(getTitanDamageStorageKey(userId), String(Math.max(0, Math.round(profile.titanDamage))));
+    } catch {}
+  }
+  if (profile.juggernautKilledByTitan) {
+    markDetainerKilledByTitan(userId);
+  }
+  if (profile.titanAchievementUnlocked) {
+    unlockInjuredTitanAchievement(userId);
   }
   if (profile.updatedAt) {
     saveLocalUpdatedAt(userId, profile.updatedAt);
@@ -542,6 +629,11 @@ function sanitizeIncomingProfile(raw: any): CloudPlayerProfile | null {
       : 0,
     juggernautKilledByTvman: Boolean(raw.juggernautKilledByTvman),
     tvmanAchievementUnlocked: Boolean(raw.tvmanAchievementUnlocked),
+    titanDamage: typeof raw.titanDamage === 'number' && isFinite(raw.titanDamage) && raw.titanDamage >= 0
+      ? Math.min(1_000_000_000, Math.floor(raw.titanDamage))
+      : 0,
+    juggernautKilledByTitan: Boolean(raw.juggernautKilledByTitan),
+    titanAchievementUnlocked: Boolean(raw.titanAchievementUnlocked),
     playtimeSeconds,
     claimedGrantIds: sanitizeGrantIds(raw.claimedGrantIds, 100),
     updatedAt: typeof raw.updatedAt === 'number' && isFinite(raw.updatedAt) ? raw.updatedAt : 0,
@@ -570,6 +662,9 @@ export async function saveProfileToTelegramCloud(profile: CloudPlayerProfile): P
       tvmanDamage: Math.max(0, Math.floor(profile.tvmanDamage)),
       juggernautKilledByTvman: Boolean(profile.juggernautKilledByTvman),
       tvmanAchievementUnlocked: Boolean(profile.tvmanAchievementUnlocked),
+      titanDamage: Math.max(0, Math.floor(profile.titanDamage)),
+      juggernautKilledByTitan: Boolean(profile.juggernautKilledByTitan),
+      titanAchievementUnlocked: Boolean(profile.titanAchievementUnlocked),
       playtimeSeconds: Math.max(0, Math.floor(profile.playtimeSeconds || 0)),
       ...(compactGrants.length > 0 ? { claimedGrantIds: compactGrants } : {}),
       updatedAt: profile.updatedAt || Date.now(),
@@ -647,6 +742,7 @@ function mergeProfiles(
 
   // Merge cumulative achievements & stats
   const tvmanDamage = Math.max(...sources.map((s) => s.tvmanDamage || 0), 0);
+  const titanDamage = Math.max(...sources.map((s) => s.titanDamage || 0), 0);
   const playtimeSeconds = Math.max(...sources.map((s) => s.playtimeSeconds || 0), 0);
   if (playtimeSeconds >= CLOCKMAN_UNLOCK_PLAYTIME_SECONDS) {
     unlockedChars.clockman = true;
@@ -655,6 +751,11 @@ function mergeProfiles(
   const tvmanAchievementUnlocked =
     sources.some((s) => s.tvmanAchievementUnlocked) ||
     (tvmanDamage >= 6500 && juggernautKilledByTvman);
+
+  const juggernautKilledByTitan = sources.some((s) => s.juggernautKilledByTitan);
+  const titanAchievementUnlocked =
+    sources.some((s) => s.titanAchievementUnlocked) ||
+    (titanDamage >= 6500 && juggernautKilledByTitan);
 
   // Choose coins from the freshest source if timestamps exist, otherwise max
   let coins = 0;
@@ -693,6 +794,9 @@ function mergeProfiles(
     tvmanDamage,
     juggernautKilledByTvman,
     tvmanAchievementUnlocked,
+    titanDamage,
+    juggernautKilledByTitan,
+    titanAchievementUnlocked,
     playtimeSeconds,
     claimedGrantIds,
     updatedAt,
@@ -1002,8 +1106,11 @@ export async function syncFullProfile(
       Object.keys(merged.unlockedChars).length > Object.keys(tgCloud.unlockedChars).length ||
       (merged.claimedGrantIds?.length || 0) > (tgCloud.claimedGrantIds?.length || 0) ||
       tgCloud.tvmanDamage < merged.tvmanDamage ||
+      (tgCloud.titanDamage || 0) < merged.titanDamage ||
+      Boolean(tgCloud.juggernautKilledByTitan) !== merged.juggernautKilledByTitan ||
       (tgCloud.playtimeSeconds || 0) < (merged.playtimeSeconds || 0) ||
-      tgCloud.tvmanAchievementUnlocked !== merged.tvmanAchievementUnlocked);
+      tgCloud.tvmanAchievementUnlocked !== merged.tvmanAchievementUnlocked ||
+      Boolean(tgCloud.titanAchievementUnlocked) !== merged.titanAchievementUnlocked);
 
   if (needTgPush) {
     saveProfileToTelegramCloud(merged).catch(() => {});
@@ -1016,8 +1123,11 @@ export async function syncFullProfile(
     Object.keys(merged.unlockedChars).length > Object.keys(serverProfile.unlockedChars).length ||
     (merged.claimedGrantIds?.length || 0) > (serverProfile.claimedGrantIds?.length || 0) ||
     serverProfile.tvmanDamage < merged.tvmanDamage ||
+    (serverProfile.titanDamage || 0) < merged.titanDamage ||
+    Boolean(serverProfile.juggernautKilledByTitan) !== merged.juggernautKilledByTitan ||
     (serverProfile.playtimeSeconds || 0) < (merged.playtimeSeconds || 0) ||
-    serverProfile.tvmanAchievementUnlocked !== merged.tvmanAchievementUnlocked;
+    serverProfile.tvmanAchievementUnlocked !== merged.tvmanAchievementUnlocked ||
+    Boolean(serverProfile.titanAchievementUnlocked) !== merged.titanAchievementUnlocked;
 
   if (needServerPush) {
     fetch(apiUrl(`/api/profile/${encodeURIComponent(userId)}`), {
@@ -1044,6 +1154,9 @@ export function exportProgressCode(userId: string): string {
     d: snapshot.tvmanDamage,
     j: snapshot.juggernautKilledByTvman ? 1 : 0,
     a: snapshot.tvmanAchievementUnlocked ? 1 : 0,
+    td: snapshot.titanDamage,
+    jd: snapshot.juggernautKilledByTitan ? 1 : 0,
+    ta: snapshot.titanAchievementUnlocked ? 1 : 0,
     p: snapshot.playtimeSeconds || 0,
   };
   const json = JSON.stringify(payload);
@@ -1092,6 +1205,9 @@ export function parseProgressCode(rawCode: string): CloudPlayerProfile | null {
       tvmanDamage: typeof data.d === 'number' && data.d >= 0 ? Math.floor(data.d) : 0,
       juggernautKilledByTvman: Boolean(data.j),
       tvmanAchievementUnlocked: Boolean(data.a),
+      titanDamage: typeof data.td === 'number' && data.td >= 0 ? Math.floor(data.td) : 0,
+      juggernautKilledByTitan: Boolean(data.jd),
+      titanAchievementUnlocked: Boolean(data.ta),
       playtimeSeconds,
       updatedAt: Date.now(),
     };

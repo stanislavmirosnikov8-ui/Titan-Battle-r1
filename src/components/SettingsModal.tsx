@@ -7,6 +7,7 @@ interface SettingsModalProps {
   articulatedKnees: boolean;
   oldGt4Model: boolean;
   showFps: boolean;
+  maxFps: number;
   autoAim: boolean;
   clockmanSkipFar: boolean;
   currentNickname: string;
@@ -18,11 +19,20 @@ interface SettingsModalProps {
   onToggleArticulatedKnees: () => void;
   onToggleOldGt4Model: () => void;
   onToggleShowFps: () => void;
+  onChangeMaxFps: (fps: number) => void;
   onToggleAutoAim: () => void;
   onToggleClockmanSkipFar: () => void;
   onSaveNickname: (nickname: string) => void;
   onImportProgressCode: (code: string) => Promise<boolean>;
 }
+
+const FPS_OPTIONS: Array<{ value: number; label: string }> = [
+  { value: 30, label: '30' },
+  { value: 60, label: '60' },
+  { value: 120, label: '120' },
+  { value: 220, label: '220' },
+  { value: 0, label: 'АВТО' },
+];
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   isOpen,
@@ -30,6 +40,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   articulatedKnees,
   oldGt4Model,
   showFps,
+  maxFps,
   autoAim,
   clockmanSkipFar,
   currentNickname,
@@ -41,6 +52,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onToggleArticulatedKnees,
   onToggleOldGt4Model,
   onToggleShowFps,
+  onChangeMaxFps,
   onToggleAutoAim,
   onToggleClockmanSkipFar,
   onSaveNickname,
@@ -221,6 +233,38 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               >
                 {showFps ? 'ВКЛ' : 'ВЫКЛ'}
               </button>
+            </div>
+
+            {/* Max FPS Limiter */}
+            <div className="bg-slate-950 border-2 border-slate-800 p-3">
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <div className="font-display text-xs text-white">ЛИМИТ FPS</div>
+                <span className="font-mono-num text-[10px] font-bold text-cyan-300">
+                  {maxFps > 0 ? `${maxFps} FPS` : 'БЕЗ ЛИМИТА'}
+                </span>
+              </div>
+              <div className="text-[11px] text-slate-400 mb-2">
+                Ограничение сверху (не выше частоты экрана/браузера)
+              </div>
+              <div className="grid grid-cols-5 gap-1.5">
+                {FPS_OPTIONS.map((opt) => {
+                  const active = maxFps === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => onChangeMaxFps(opt.value)}
+                      className={`arcade-btn py-1.5 border-2 font-mono-num text-[11px] font-bold cursor-pointer ${
+                        active
+                          ? 'bg-cyan-400 border-cyan-200 text-slate-950'
+                          : 'bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-300'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             {/* Auto-Aim Toggle */}

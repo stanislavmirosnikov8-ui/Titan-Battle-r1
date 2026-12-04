@@ -35,7 +35,8 @@ export type AttackAnimKind =
   | 'clock_time_stop'
   | 'clock_shurikens'
   | 'clock_time_skip'
-  | 'clock_self_heal';
+  | 'clock_self_heal'
+  | 'flame';
 
 export interface DetainerHeldOrbVisual {
   slot: 0 | 1 | 2;
@@ -745,7 +746,7 @@ function computeHeroPose(
     bodyLean = 0.14;
   } else if ((charId === 'tvman' || charId === 'injured_tvman') && tvmanCoreLaserActive) {
     bodyLean = -0.14;
-  } else if (charId === 'injured_tvman' && injuredAbsorbActive) {
+  } else if ((charId === 'injured_tvman' || charId === 'injured_titan') && injuredAbsorbActive) {
     bodyLean = -0.07 + Math.sin(time * 8) * 0.02;
   } else if (charId === 'tvman' && tvmanScreenActive) {
     bodyLean = -0.06 + Math.sin(time * 8) * 0.02;
@@ -874,7 +875,7 @@ function computeHeroPose(
     backArmAngle = 0.48 + Math.sin(time * 18) * 0.06;
     frontArmAngle = -0.48 - Math.sin(time * 18) * 0.06;
   } else if (attackKind === 'punch' && attackSwing > 0) {
-    if (charId === 'injured_tvman') {
+    if (charId === 'injured_tvman' || charId === 'injured_titan') {
       backArmAngle = -1.65 * swingWave;
       backArmThrust = 26 * swingWave;
       frontArmAngle = 0.65 * swingWave;
@@ -914,6 +915,13 @@ function computeHeroPose(
       const vib = Math.sin(time * 36) * 0.04;
       backArmAngle = 0.68 + vib;
       frontArmAngle = -0.68 - vib;
+    } else if (charId === 'injured_titan') {
+      const localAim = facingLeft ? Math.atan2(Math.sin(angle), -Math.cos(angle)) : angle;
+      const aimArm = localAim - Math.PI / 2 - bodyLean;
+      const vib = Math.sin(time * 36) * 0.035;
+      backArmAngle = aimArm * 0.85 + vib;
+      backArmThrust = 10;
+      frontArmAngle = 0.25 - vib;
     } else {
       backArmAngle = 0.22 * castWave;
       frontArmAngle = -0.22 * castWave;
@@ -1065,6 +1073,11 @@ function computeHeroPose(
       backArmAngle = 0.16 + Math.sin(time * 1.8) * 0.04;
       frontArmAngle = -0.14 - Math.sin(time * 1.8) * 0.03;
     }
+  } else if (charId === 'injured_titan' && (injuredAbsorbActive || tvmanClawAbsorb > 0)) {
+    const localAim = facingLeft ? Math.atan2(Math.sin(angle), -Math.cos(angle)) : angle;
+    backArmAngle = (localAim - Math.PI / 2 - bodyLean) * 0.75 + Math.sin(time * 12) * 0.06;
+    backArmThrust = 14;
+    frontArmAngle = 0.28 - Math.sin(time * 10) * 0.04;
   } else if (charId === 'speakerman' && speakerSpinActive) {
     backArmAngle = 1.28;
     frontArmAngle = -1.28;
@@ -1205,66 +1218,76 @@ function getHeroMetrics(charId: CharacterId, loaded: LoadedSprite, radius: numbe
   const armTopY =
     charId === 'titan'
       ? neckY + 4
-      : charId === 'pcman'
-        ? Math.min(neckY, Math.round(sh * 0.22))
-        : charId === 'tvman'
-          ? Math.round(sh * 0.31)
-          : charId === 'injured_tvman'
-            ? Math.round(sh * 0.325)
-            : charId === 'speakerman'
+      : charId === 'injured_titan'
+        ? Math.round(sh * 0.305)
+        : charId === 'pcman'
+          ? Math.min(neckY, Math.round(sh * 0.22))
+          : charId === 'tvman'
+            ? Math.round(sh * 0.31)
+            : charId === 'injured_tvman'
               ? Math.round(sh * 0.325)
-              : charId === 'clockman'
-                ? Math.round(sh * 0.265)
-                : neckY;
+              : charId === 'speakerman'
+                ? Math.round(sh * 0.325)
+                : charId === 'clockman'
+                  ? Math.round(sh * 0.265)
+                  : neckY;
   const armBottomY =
     charId === 'titan'
       ? Math.min(sh, neckY + Math.round(sh * 0.50))
-      : charId === 'pcman' || charId === 'executioner'
-        ? Math.min(sh, waistY + 9)
-        : charId === 'tvman'
-          ? sh
-          : charId === 'injured_tvman'
-            ? Math.round(sh * 0.855)
-            : charId === 'speakerman'
-              ? Math.round(sh * 0.825)
-              : charId === 'clockman'
-                ? Math.round(sh * 0.87)
-                : Math.min(sh, neckY + Math.round(sh * 0.52));
+      : charId === 'injured_titan'
+        ? Math.round(sh * 0.84)
+        : charId === 'pcman' || charId === 'executioner'
+          ? Math.min(sh, waistY + 9)
+          : charId === 'tvman'
+            ? sh
+            : charId === 'injured_tvman'
+              ? Math.round(sh * 0.855)
+              : charId === 'speakerman'
+                ? Math.round(sh * 0.825)
+                : charId === 'clockman'
+                  ? Math.round(sh * 0.87)
+                  : Math.min(sh, neckY + Math.round(sh * 0.52));
   const armH = Math.max(2, armBottomY - armTopY);
   const shoulderY = oy + (neckY + sh * 0.05) * scale + idleBreathe * 0.4 + sitDrop;
   const coreX =
     charId === 'titan'
       ? ox + ((torsoLeftX + torsoRightX) * 0.5 + 1) * scale
-      : charId === 'tvman' || charId === 'injured_tvman'
-        ? ox + sw * 0.508 * scale
-        : charId === 'speakerman'
-          ? ox + sw * 0.504 * scale
-          : charId === 'clockman'
-            ? ox + sw * 0.535 * scale
-            : 0;
+      : charId === 'injured_titan'
+        ? ox + sw * 0.575 * scale
+        : charId === 'tvman' || charId === 'injured_tvman'
+          ? ox + sw * 0.508 * scale
+          : charId === 'speakerman'
+            ? ox + sw * 0.504 * scale
+            : charId === 'clockman'
+              ? ox + sw * 0.535 * scale
+              : 0;
   const titanCoreSrcY = neckY + (waistY - neckY) * 0.326;
   const breatheScale = 1 + Math.sin(time * 3.1) * 0.025;
   const coreY =
     charId === 'titan'
       ? oy + waistY * scale + sitDrop + (-(waistY - neckY + 3) * scale + 2 + (titanCoreSrcY - neckY) * scale) * breatheScale
-      : charId === 'tvman' || charId === 'injured_tvman'
-        ? oy + sh * 0.408 * scale + sitDrop
-        : charId === 'speakerman'
-          ? oy + sh * 0.40 * scale + sitDrop
-          : charId === 'clockman'
-            ? oy + sh * 0.43 * scale + sitDrop
-            : oy + (neckY + (waistY - neckY) * 0.33) * scale + sitDrop;
+      : charId === 'injured_titan'
+        ? oy + sh * 0.367 * scale + sitDrop
+        : charId === 'tvman' || charId === 'injured_tvman'
+          ? oy + sh * 0.408 * scale + sitDrop
+          : charId === 'speakerman'
+            ? oy + sh * 0.40 * scale + sitDrop
+            : charId === 'clockman'
+              ? oy + sh * 0.43 * scale + sitDrop
+              : oy + (neckY + (waistY - neckY) * 0.33) * scale + sitDrop;
 
   const backBlasterLocalX =
     charId === 'brute'
       ? -torsoLeftX * 0.72 * scale
-      : charId === 'speakerman'
-        ? (sw * 0.165 - torsoLeftX) * scale
-        : charId === 'injured_tvman'
-          ? (sw * 0.295 - torsoLeftX) * scale
-          : charId === 'clockman'
-            ? (sw * 0.145 - torsoLeftX) * scale
-            : -torsoLeftX * 0.48 * scale;
+      : charId === 'injured_titan'
+        ? (sw * 0.141 - torsoLeftX) * scale
+        : charId === 'speakerman'
+          ? (sw * 0.165 - torsoLeftX) * scale
+          : charId === 'injured_tvman'
+            ? (sw * 0.295 - torsoLeftX) * scale
+            : charId === 'clockman'
+              ? (sw * 0.145 - torsoLeftX) * scale
+              : -torsoLeftX * 0.48 * scale;
   const frontBlasterLocalX =
     charId === 'brute'
       ? torsoLeftX * 0.72 * scale
@@ -1280,24 +1303,35 @@ function getHeroMetrics(charId: CharacterId, loaded: LoadedSprite, radius: numbe
   const blasterLocalY =
     charId === 'brute'
       ? armH * 0.9 * scale
-      : charId === 'videotaper'
-        ? armH * 0.88 * scale
-        : charId === 'pcman'
-          ? armH * 0.82 * scale
-          : charId === 'executioner'
-            ? (sh * 0.62 - (neckY + sh * 0.05)) * scale
-            : charId === 'speakerman'
-              ? (sh * 0.70 - (neckY + sh * 0.05)) * scale
-              : charId === 'injured_tvman'
-                ? (sh * 0.80 - (neckY + sh * 0.05)) * scale
-                : charId === 'clockman'
-                  ? (sh * 0.62 - (neckY + sh * 0.05)) * scale
-                  : (sh * 0.735 - (neckY + sh * 0.05)) * scale;
+      : charId === 'injured_titan'
+        ? (sh * 0.698 - (neckY + sh * 0.05)) * scale
+        : charId === 'videotaper'
+          ? armH * 0.88 * scale
+          : charId === 'pcman'
+            ? armH * 0.82 * scale
+            : charId === 'executioner'
+              ? (sh * 0.62 - (neckY + sh * 0.05)) * scale
+              : charId === 'speakerman'
+                ? (sh * 0.70 - (neckY + sh * 0.05)) * scale
+                : charId === 'injured_tvman'
+                  ? (sh * 0.80 - (neckY + sh * 0.05)) * scale
+                  : charId === 'clockman'
+                    ? (sh * 0.62 - (neckY + sh * 0.05)) * scale
+                    : (sh * 0.735 - (neckY + sh * 0.05)) * scale;
 
-  // Titan shoulder cannons sit right on top of his left & right shoulders
-  const leftCannonX = ox + torsoLeftX * 0.44 * scale;
-  const rightCannonX = ox + (torsoRightX + torsoLeftX * 0.65) * scale;
-  const cannonY = oy + (neckY - sh * 0.07) * scale + idleBreathe * 0.35 + sitDrop;
+  // Titan & Injured Titan shoulder cannons sit right on top of left & right shoulders
+  const leftCannonX =
+    charId === 'injured_titan'
+      ? ox + sw * 0.3 * scale
+      : ox + torsoLeftX * 0.44 * scale;
+  const rightCannonX =
+    charId === 'injured_titan'
+      ? ox + sw * 0.842 * scale
+      : ox + (torsoRightX + torsoLeftX * 0.65) * scale;
+  const cannonY =
+    charId === 'injured_titan'
+      ? oy + sh * 0.254 * scale + idleBreathe * 0.35 + sitDrop
+      : oy + (neckY - sh * 0.07) * scale + idleBreathe * 0.35 + sitDrop;
 
   return {
     sw,
@@ -1366,7 +1400,12 @@ export function getHeroCoreWorldPos(
     speakerSpinActive: opts.speakerSpinActive ?? false,
     speakerSoundBlastProgress: opts.speakerSoundBlastProgress ?? 0,
   });
-  const loaded = charId === 'titan' ? getTitanSprite(opts.titanBattleMode) : getLoadedSprite(charId);
+  const loaded =
+    charId === 'titan'
+      ? getTitanSprite(opts.titanBattleMode)
+      : charId === 'injured_titan'
+        ? getLoadedSprite('injured_titan')
+        : getLoadedSprite(charId);
   const metrics = loaded ? getHeroMetrics(charId, loaded, radius, opts.time, pose.lobbySit) : null;
   const coreX = metrics ? metrics.coreX : 0;
   const coreY = metrics ? metrics.coreY : getHeroCoreOffsetY(radius);
@@ -1416,7 +1455,12 @@ export function getHeroHandWorldPositions(
     speakerSoundBlastProgress: opts.speakerSoundBlastProgress ?? 0,
     injuredAbsorbActive: opts.injuredAbsorbActive ?? false,
   });
-  const loaded = charId === 'titan' ? getTitanSprite(opts.titanBattleMode) : getLoadedSprite(charId);
+  const loaded =
+    charId === 'titan'
+      ? getTitanSprite(opts.titanBattleMode)
+      : charId === 'injured_titan'
+        ? getLoadedSprite('injured_titan')
+        : getLoadedSprite(charId);
   if (!loaded) {
     const dir = pose.facingLeft ? -1 : 1;
     return [
@@ -1451,7 +1495,7 @@ export function getHeroLaserWorldOrigins(
   radius: number,
   opts: SpriteRenderOptions
 ): [{ x: number; y: number }, { x: number; y: number }] {
-  if (charId !== 'titan') {
+  if (charId !== 'titan' && charId !== 'injured_titan') {
     return getHeroHandWorldPositions(charId, x, y, radius, opts);
   }
   const pose = computeHeroPose(charId, {
@@ -1467,8 +1511,9 @@ export function getHeroLaserWorldOrigins(
     lobbyAnim: opts.lobbyAnim ?? false,
     titanBattleMode: opts.titanBattleMode ?? false,
     titanRushActive: opts.titanRushActive ?? false,
+    injuredAbsorbActive: opts.injuredAbsorbActive ?? false,
   });
-  const loaded = getTitanSprite(opts.titanBattleMode);
+  const loaded = charId === 'titan' ? getTitanSprite(opts.titanBattleMode) : getLoadedSprite('injured_titan');
   if (!loaded) {
     return [
       toWorldPoint(x, y - pose.stepBounce, pose.facingLeft, pose.bodyLean, -radius * 0.56, -radius * 0.65),
@@ -1571,6 +1616,9 @@ export function getHeroHeadClawWorldPos(
   radius: number,
   opts: SpriteRenderOptions
 ): { x: number; y: number } {
+  if (charId === 'injured_titan') {
+    return getHeroHandWorldPositions('injured_titan', x, y, radius, opts)[0];
+  }
   const pose = computeHeroPose(charId, {
     angle: opts.angle,
     time: opts.time,
@@ -2552,6 +2600,46 @@ function drawArticulatedHero(
       drawFastGlow(ctx, backBlasterLocalX, blasterLocalY, radius * 0.54, '#ef4444', alphaOverride * mAlpha);
       drawStarFlare(ctx, backBlasterLocalX, blasterLocalY, radius * 0.44 * mAlpha, '#fecaca', alphaOverride);
     }
+    if (charId === 'injured_titan') {
+      if (injuredAbsorbActive || tvmanClawAbsorb > 0) {
+        const pulse = 0.78 + Math.sin(time * 22) * 0.22;
+        const glowCol = tvmanClawAbsorb > 0 ? '#4ade80' : '#22d3ee';
+        drawFastGlow(ctx, backBlasterLocalX, blasterLocalY, radius * 0.58 * pulse, glowCol, alphaOverride * 0.95);
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.strokeStyle = glowCol;
+        ctx.globalAlpha = alphaOverride * 0.9;
+        ctx.lineWidth = 2.8;
+        ctx.beginPath();
+        ctx.arc(backBlasterLocalX, blasterLocalY, radius * (0.28 + 0.08 * Math.sin(time * 18)), time * 8, time * 8 + Math.PI * 1.45);
+        ctx.stroke();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(backBlasterLocalX, blasterLocalY, radius * 0.18, -time * 11, -time * 11 + Math.PI * 1.25);
+        ctx.stroke();
+        ctx.restore();
+      } else if ((attackKind === 'punch' && attackSwing > 0.14) || (attackKind === 'lasers' && castAnim > 0.1)) {
+        const mAlpha = attackKind === 'punch' ? attackSwing : Math.max(0.55, castAnim);
+        drawFastGlow(ctx, backBlasterLocalX, blasterLocalY, radius * 0.48, '#38bdf8', alphaOverride * mAlpha);
+        drawStarFlare(ctx, backBlasterLocalX, blasterLocalY, radius * 0.36 * mAlpha, '#e0f2fe', alphaOverride);
+      }
+      if (injuredHeldOrb) {
+        const orbR = radius * 0.24 * (1 + Math.sin(time * 14) * 0.08);
+        drawFastGlow(ctx, backBlasterLocalX, blasterLocalY, orbR * 2.2, injuredHeldOrb.color, alphaOverride * 0.95);
+        ctx.save();
+        ctx.globalAlpha = alphaOverride;
+        ctx.fillStyle = injuredHeldOrb.color;
+        ctx.beginPath();
+        ctx.arc(backBlasterLocalX, blasterLocalY, orbR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = injuredHeldOrb.coreColor;
+        ctx.beginPath();
+        ctx.arc(backBlasterLocalX, blasterLocalY, orbR * 0.52, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
     ctx.restore();
   }
 
@@ -2800,6 +2888,22 @@ function drawArticulatedHero(
       ctx.fill();
       ctx.restore();
     }
+  }
+
+  // Injured Titan Camera Man shoulder laser pod glows when firing lasers or energy orbs
+  if (
+    charId === 'injured_titan' &&
+    castAnim > 0.1 &&
+    (attackKind === 'lasers' || attackKind === 'shoulder_orbs')
+  ) {
+    const podY = -headSrcH * scale + sh * 0.254 * scale;
+    const podLx = ox + sw * 0.3 * scale;
+    const podRx = ox + sw * 0.842 * scale;
+    const podAlpha = Math.max(0.55, castAnim);
+    drawFastGlow(ctx, podLx, podY, radius * 0.42, '#38bdf8', alphaOverride * podAlpha);
+    drawFastGlow(ctx, podRx, podY, radius * 0.42, '#38bdf8', alphaOverride * podAlpha);
+    drawStarFlare(ctx, podLx, podY, radius * 0.28 * podAlpha, '#e0f2fe', alphaOverride);
+    drawStarFlare(ctx, podRx, podY, radius * 0.28 * podAlpha, '#e0f2fe', alphaOverride);
   }
 
   // TV Man Left & Right Ear TV Screens (x=45..49 & x=75..79, y=13..25)
@@ -3535,7 +3639,12 @@ export function drawHeroSprite(
   }
   ctx.rotate(bodyLean);
 
-  const loaded = charId === 'titan' ? getTitanSprite(titanBattleMode) : getLoadedSprite(charId);
+  const loaded =
+    charId === 'titan'
+      ? getTitanSprite(titanBattleMode)
+      : charId === 'injured_titan'
+        ? getLoadedSprite('injured_titan')
+        : getLoadedSprite(charId);
   if (loaded) {
     drawArticulatedHero(ctx, charId, loaded, radius, accent, {
       angle,

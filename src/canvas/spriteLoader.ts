@@ -60,6 +60,7 @@ const SPRITE_URLS: Partial<Record<SpriteKey, string>> = {
   injured_tvman: './assets/aistudio/photo_2026-12-04_11-43-26_58317622.jpg',
   clockman: './assets/aistudio/photo_2026-12-04_20-30-29_17338a66.jpg',
   clockman_shuriken: './assets/aistudio/photo_2026-12-04_20-30-25_0b25b9d4.jpg',
+  injured_titan: './assets/aistudio/____________327_20261204234126_78babee8.png',
   sandbox_dummy: './assets/aistudio/photo_2026-12-04_21-57-24_c0850eab.jpg',
 };
 
