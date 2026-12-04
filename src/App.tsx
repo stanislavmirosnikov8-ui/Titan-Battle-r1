@@ -21,15 +21,19 @@ import {
 } from './types/game';
 import { pvpClient } from './network/pvpClient';
 import {
+  CLOCKMAN_UNLOCK_PLAYTIME_SECONDS,
   getCustomNickname,
   getUserProfile,
   loadLocalCoins,
+  loadPlaytimeSeconds,
+  savePlaytimeSeconds,
   setCustomNickname,
   loadUnlockedChars,
   syncFullProfile,
   saveProfileEverywhere,
   buildLocalProfileSnapshot,
   parseProgressCode,
+  redeemGiftCode,
   addTvmanDamage,
   markJuggernautKilledByTvman,
   isTvmanAchievementUnlocked,
@@ -95,16 +99,37 @@ export default function App() {
       return false;
     }
   });
+  const [clockmanSkipFar, setClockmanSkipFar] = useState(() => {
+    try {
+      return localStorage.getItem('titan_arena_clockman_skip_far') === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [userProfile, setUserProfile] = useState<UserProfile>(() => getUserProfile());
   const [customNickname, setCustomNicknameState] = useState<string>(() => getCustomNickname());
   const [coins, setCoins] = useState<number>(() => loadLocalCoins(getUserProfile().id));
-  const [unlockedChars, setUnlockedChars] = useState<Record<string, boolean>>(() => loadUnlockedChars(getUserProfile().id));
+  const [playtimeSeconds, setPlaytimeSeconds] = useState<number>(() => loadPlaytimeSeconds(getUserProfile().id));
+  const [unlockedChars, setUnlockedChars] = useState<Record<string, boolean>>(() => {
+    const initial = loadUnlockedChars(getUserProfile().id);
+    if (loadPlaytimeSeconds(getUserProfile().id) >= CLOCKMAN_UNLOCK_PLAYTIME_SECONDS) {
+      initial.clockman = true;
+    }
+    return initial;
+  });
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [pvpOpen, setPvpOpen] = useState(false);
   const [secretCodeModalOpen, setSecretCodeModalOpen] = useState(false);
   const [achievementsOpen, setAchievementsOpen] = useState(false);
   const [lastResult, setLastResult] = useState<BattleResult | null>(null);
+  const [grantBanner, setGrantBanner] = useState<string | null>(null);
+  const lastSyncRef = useRef<number>(0);
+  const unlockedCharsRef = useRef(unlockedChars);
   const [hud, setHud] = useState<HudSnapshot>(() => buildInitialHud('videotaper', 'gman4'));
+
+  useEffect(() => {
+    unlockedCharsRef.current = unlockedChars;
+  }, [unlockedChars]);
 
   const awardVictoryCoinRef = useRef<(enemyId?: EnemyId) => void>(() => {});
 
@@ -132,6 +157,10 @@ export default function App() {
     if (!charDef || unlockedChars[charId]) return;
     const price = charDef.coinPrice ?? 0;
     if (coins >= price) {
+      if (charId === 'clockman') {
+        sfxRef.current.init();
+        sfxRef.current.clockmanSfx();
+      }
       setCoins((prev) => {
         const next = Math.max(0, prev - price);
         setUnlockedChars((prevUnlocked) => {
@@ -164,22 +193,106 @@ export default function App() {
     });
   }, [userProfile.id, unlockedChars]);
 
-  // Synchronize profile (coins, characters, achievements, nickname) with Telegram Cloud & server
-  useEffect(() => {
-    let active = true;
-    syncFullProfile(userProfile.id).then((synced) => {
-      if (!active) return;
+  // Synchronize profile (coins, characters, achievements, nickname, playtime) and claim /give grants
+  const runProfileSync = useCallback((force: boolean = false) => {
+    const now = Date.now();
+    if (!force && now - lastSyncRef.current < 4000) return;
+    lastSyncRef.current = now;
+    syncFullProfile(userProfile.id, userProfile.username).then((synced) => {
       setCoins(synced.coins);
+      setPlaytimeSeconds(synced.playtimeSeconds || 0);
       setUnlockedChars(synced.unlockedChars);
       if (synced.customNickname) {
         setCustomNicknameState(synced.customNickname);
         setUserProfile(getUserProfile());
       }
+      if (synced.claimedGrant) {
+        const parts: string[] = [];
+        if (synced.claimedGrant.coins > 0) {
+          parts.push(`+${synced.claimedGrant.coins} 🪙`);
+        }
+        if (synced.claimedGrant.units.length > 0) {
+          if (synced.claimedGrant.units.includes('clockman')) {
+            sfxRef.current.init();
+            sfxRef.current.clockmanSfx();
+          }
+          const names = synced.claimedGrant.units.map(
+            (id) => CHARACTERS[id as CharacterId]?.name || id
+          );
+          parts.push(names.join(', '));
+        }
+        if (parts.length > 0) {
+          setGrantBanner(`🎁 Выдано от @perezC4el: ${parts.join(' · ')}`);
+          setTimeout(() => setGrantBanner(null), 6000);
+        }
+      }
     });
-    return () => {
-      active = false;
-    };
+  }, [userProfile.id, userProfile.username]);
+
+  useEffect(() => {
+    runProfileSync(true);
+  }, [runProfileSync]);
+
+  // Track active in-game playtime every second and unlock Titan Clock Man at 1 hour (3600s)
+  useEffect(() => {
+    const interval = setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      setPlaytimeSeconds((prev) => {
+        const next = prev + 1;
+        savePlaytimeSeconds(userProfile.id, next);
+        if (next >= CLOCKMAN_UNLOCK_PLAYTIME_SECONDS && !unlockedCharsRef.current.clockman) {
+          sfxRef.current.init();
+          sfxRef.current.clockmanSfx();
+          setUnlockedChars((prevUnlocked) => {
+            if (prevUnlocked.clockman) return prevUnlocked;
+            const updated = { ...prevUnlocked, clockman: true };
+            const snapshot = buildLocalProfileSnapshot(userProfile.id);
+            saveProfileEverywhere(userProfile.id, {
+              ...snapshot,
+              unlockedChars: updated,
+              playtimeSeconds: next,
+              updatedAt: Date.now(),
+            });
+            return updated;
+          });
+          setGrantBanner('⏳ 1 час в игре! Titan Clock Man разблокирован!');
+          setTimeout(() => setGrantBanner(null), 6500);
+        } else if (next % 30 === 0) {
+          const snapshot = buildLocalProfileSnapshot(userProfile.id);
+          saveProfileEverywhere(userProfile.id, {
+            ...snapshot,
+            playtimeSeconds: next,
+            updatedAt: Date.now(),
+          });
+        }
+        return next;
+      });
+    }, 1000);
+    return () => clearInterval(interval);
   }, [userProfile.id]);
+
+  useEffect(() => {
+    if (phase !== 'MENU') return;
+    runProfileSync(false);
+    const onFocus = () => runProfileSync(false);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        runProfileSync(false);
+      }
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
+    const poll = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        runProfileSync(false);
+      }
+    }, 10000);
+    return () => {
+      clearInterval(poll);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [phase, runProfileSync]);
 
   useEffect(() => {
     engineRef.current?.setArticulatedKnees(articulatedKnees);
@@ -194,14 +307,18 @@ export default function App() {
   }, [autoAim]);
 
   useEffect(() => {
+    engineRef.current?.setClockmanSkipFar(clockmanSkipFar);
+  }, [clockmanSkipFar]);
+
+  useEffect(() => {
     if (phase === 'MENU') {
       sfxRef.current.setBgmMode('menu', false);
     } else if (phase === 'PLAYING') {
-      sfxRef.current.setBgmMode('battle', true);
+      sfxRef.current.setBgmMode(selectedChar === 'clockman' ? 'clockman_battle' : 'battle', true);
     } else {
       sfxRef.current.setBgmMode('none');
     }
-  }, [phase]);
+  }, [phase, selectedChar]);
 
   useEffect(() => {
     const unlock = () => {
@@ -251,6 +368,7 @@ export default function App() {
     engine.setArticulatedKnees(articulatedKnees);
     engine.setOldGt4Model(oldGt4Model);
     engine.setAutoAim(autoAim);
+    engine.setClockmanSkipFar(clockmanSkipFar);
     engineRef.current = engine;
 
     const resizeCanvas = () => {
@@ -403,7 +521,46 @@ export default function App() {
     });
   }, [userProfile.id, coins, unlockedChars]);
 
+  const handleRedeemGiftCode = useCallback(
+    async (rawCode: string): Promise<{ ok: boolean; message: string }> => {
+      const result = await redeemGiftCode(userProfile.id, rawCode, userProfile.username);
+      if (!result.ok) {
+        if (result.reason === 'wrong_user') {
+          return { ok: false, message: 'Этот код предназначен другому игроку!' };
+        }
+        if (result.reason === 'already_claimed') {
+          return { ok: false, message: 'Эта награда уже получена!' };
+        }
+        return { ok: false, message: 'Неверный код награды!' };
+      }
+
+      setCoins(result.profile.coins);
+      setUnlockedChars(result.profile.unlockedChars);
+
+      const parts: string[] = [];
+      if (result.coins > 0) parts.push(`+${result.coins} 🪙`);
+      if (result.units.length > 0) {
+        if (result.units.includes('clockman')) {
+          sfxRef.current.init();
+          sfxRef.current.clockmanSfx();
+        }
+        parts.push(result.units.map((id) => CHARACTERS[id as CharacterId]?.name || id).join(', '));
+      }
+      const summary = parts.join(' · ') || 'Награда получена!';
+      setGrantBanner(`🎁 Выдано от @perezC4el: ${summary}`);
+      setTimeout(() => setGrantBanner(null), 6000);
+      return { ok: true, message: `🎁 ${summary}` };
+    },
+    [userProfile.id, userProfile.username]
+  );
+
   const handleImportProgressCode = useCallback(async (rawCode: string): Promise<boolean> => {
+    const trimmed = rawCode.trim();
+    if (trimmed.startsWith('GIFT1-') || trimmed.includes('grant=GIFT1-')) {
+      const giftRes = await handleRedeemGiftCode(trimmed);
+      return giftRes.ok;
+    }
+
     const parsed = parseProgressCode(rawCode);
     if (!parsed) return false;
 
@@ -422,6 +579,8 @@ export default function App() {
       tvmanDamage: Math.max(currentSnapshot.tvmanDamage, parsed.tvmanDamage),
       juggernautKilledByTvman: currentSnapshot.juggernautKilledByTvman || parsed.juggernautKilledByTvman,
       tvmanAchievementUnlocked: currentSnapshot.tvmanAchievementUnlocked || parsed.tvmanAchievementUnlocked,
+      playtimeSeconds: Math.max(currentSnapshot.playtimeSeconds || 0, parsed.playtimeSeconds || 0),
+      claimedGrantIds: currentSnapshot.claimedGrantIds,
       updatedAt: Date.now(),
     };
 
@@ -433,7 +592,7 @@ export default function App() {
       setUserProfile(getUserProfile());
     }
     return true;
-  }, [userProfile.id, coins, unlockedChars]);
+  }, [userProfile.id, coins, unlockedChars, handleRedeemGiftCode]);
 
   const handleOpenSettings = useCallback(() => {
     setSettingsOpen(true);
@@ -473,6 +632,16 @@ export default function App() {
       const next = !prev;
       try {
         localStorage.setItem('titan_arena_auto_aim', String(next));
+      } catch {}
+      return next;
+    });
+  }, []);
+
+  const handleToggleClockmanSkipFar = useCallback(() => {
+    setClockmanSkipFar((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('titan_arena_clockman_skip_far', String(next));
       } catch {}
       return next;
     });
@@ -543,6 +712,7 @@ export default function App() {
         userProfile={userProfile}
         oldGt4Model={oldGt4Model}
         articulatedKnees={articulatedKnees}
+        playtimeSeconds={playtimeSeconds}
         unlockedChars={unlockedChars}
         onSelectCharAndPlay={(charId) => startBattle(charId, selectedEnemy)}
         onSelectEnemy={(enemyId) => {
@@ -562,6 +732,7 @@ export default function App() {
         isOpen={secretCodeModalOpen}
         onClose={() => setSecretCodeModalOpen(false)}
         onAddCoins={handleAddBonusCoins}
+        onRedeemGiftCode={handleRedeemGiftCode}
       />
 
       <AchievementsModal
@@ -615,6 +786,7 @@ export default function App() {
         oldGt4Model={oldGt4Model}
         showFps={showFps}
         autoAim={autoAim}
+        clockmanSkipFar={clockmanSkipFar}
         currentNickname={customNickname || userProfile.displayName}
         userId={userProfile.id}
         isTelegram={userProfile.isTelegram}
@@ -625,9 +797,16 @@ export default function App() {
         onToggleOldGt4Model={handleToggleOldGt4Model}
         onToggleShowFps={handleToggleShowFps}
         onToggleAutoAim={handleToggleAutoAim}
+        onToggleClockmanSkipFar={handleToggleClockmanSkipFar}
         onSaveNickname={handleSaveNickname}
         onImportProgressCode={handleImportProgressCode}
       />
+
+      {grantBanner && (
+        <div className="fixed top-3 left-1/2 -translate-x-1/2 z-50 px-4 py-2 bg-emerald-950/95 border-2 border-emerald-400 text-emerald-200 font-display text-xs sm:text-sm shadow-[4px_4px_0px_#020617] clip-chamfer-sm max-w-[92vw] text-center">
+          {grantBanner}
+        </div>
+      )}
     </div>
   );
 }

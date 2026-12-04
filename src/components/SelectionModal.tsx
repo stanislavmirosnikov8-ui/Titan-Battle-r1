@@ -3,7 +3,11 @@ import { drawLobbyDiorama, drawPreviewSprite } from '../canvas/renderSprites';
 import { subscribeSpritesLoaded } from '../canvas/spriteLoader';
 import { CHARACTER_LIST, CHARACTERS, ENEMIES, ENEMY_LIST } from '../data/roster';
 import { BattleResult, CharacterId, EnemyId, GamePhase } from '../types/game';
-import { UserProfile, isTvmanAchievementUnlocked } from '../utils/userProfile';
+import {
+  CLOCKMAN_UNLOCK_PLAYTIME_SECONDS,
+  UserProfile,
+  isTvmanAchievementUnlocked,
+} from '../utils/userProfile';
 
 interface PreviewCanvasProps {
   kind: 'char' | 'enemy';
@@ -128,6 +132,7 @@ interface SelectionModalProps {
   userProfile?: UserProfile;
   oldGt4Model?: boolean;
   articulatedKnees?: boolean;
+  playtimeSeconds?: number;
   unlockedChars: Record<string, boolean>;
   onSelectCharAndPlay: (charId: CharacterId) => void;
   onSelectEnemy: (enemyId: EnemyId) => void;
@@ -149,6 +154,7 @@ export const SelectionModal: React.FC<SelectionModalProps> = ({
   userProfile,
   oldGt4Model = false,
   articulatedKnees = false,
+  playtimeSeconds = 0,
   unlockedChars,
   onSelectCharAndPlay,
   onSelectEnemy,
@@ -316,7 +322,10 @@ export const SelectionModal: React.FC<SelectionModalProps> = ({
                     </div>
                   </div>
 
-                  {char.id === 'tvman' && isTvmanAchievementUnlocked(userProfile?.id ?? 'guest') && (() => {
+                  {char.id === 'tvman' &&
+                    (Boolean(unlockedChars['injured_tvman']) ||
+                      isTvmanAchievementUnlocked(userProfile?.id ?? 'guest')) &&
+                    (() => {
                     const isInjuredUnlocked = Boolean(unlockedChars['injured_tvman']);
                     const injuredPrice = 3500;
                     const canAffordInjured = coins >= injuredPrice;
@@ -351,6 +360,25 @@ export const SelectionModal: React.FC<SelectionModalProps> = ({
                             <span className="font-mono-num font-black">({injuredPrice} 🪙)</span>
                           </button>
                         )}
+                      </div>
+                    );
+                  })()}
+
+                  {char.id === 'clockman' && !isUnlocked && (() => {
+                    const mins = Math.floor(Math.min(CLOCKMAN_UNLOCK_PLAYTIME_SECONDS, playtimeSeconds) / 60);
+                    const secs = Math.floor(Math.min(CLOCKMAN_UNLOCK_PLAYTIME_SECONDS, playtimeSeconds) % 60);
+                    const pct = Math.min(100, (playtimeSeconds / CLOCKMAN_UNLOCK_PLAYTIME_SECONDS) * 100);
+                    return (
+                      <div className="bg-amber-950/35 border border-amber-500/40 px-2 py-1 text-[10px]">
+                        <div className="flex items-center justify-between text-amber-200 font-bold mb-0.5">
+                          <span>⏳ 1 час в игре</span>
+                          <span className="font-mono-num">
+                            {String(mins).padStart(2, '0')}:{String(secs).padStart(2, '0')} / 60:00
+                          </span>
+                        </div>
+                        <div className="h-1.5 w-full bg-slate-900 overflow-hidden">
+                          <div className="h-full bg-amber-400" style={{ width: `${pct}%` }} />
+                        </div>
                       </div>
                     );
                   })()}

@@ -159,6 +159,20 @@ export const BottomHud: React.FC<BottomHudProps> = ({
             )}
           </div>
         )}
+        {charId === 'clockman' && ((hud.clockmanTimeStopRemaining ?? 0) > 0 || (hud.clockmanShurikenCount ?? 0) > 0) && (
+          <div className="flex flex-wrap justify-end gap-1">
+            {(hud.clockmanTimeStopRemaining ?? 0) > 0 && (
+              <div className="px-2 py-0.5 bg-slate-800/90 border border-slate-300/80 text-[10px] font-display font-bold text-slate-100 tracking-wide uppercase">
+                ⏳ Тайм стоп: {(hud.clockmanTimeStopRemaining ?? 0).toFixed(1)}с (-50% урон)
+              </div>
+            )}
+            {(hud.clockmanShurikenCount ?? 0) > 0 && (
+              <div className="px-2 py-0.5 bg-amber-500/20 border border-amber-400/80 text-[10px] font-display font-bold text-amber-200 tracking-wide uppercase">
+                ✴️ Сюрикены: {hud.clockmanShurikenCount}/6
+              </div>
+            )}
+          </div>
+        )}
         <div className="flex flex-wrap justify-end gap-1 sm:gap-1.5">
           {skills.map((skill, idx) => {
             const cd = hud.cooldowns[idx] ?? 0;
@@ -170,6 +184,7 @@ export const BottomHud: React.FC<BottomHudProps> = ({
             const isInjuredHasOrb = charId === 'injured_tvman' && idx === 2 && Boolean(hud.injuredHasOrb);
             const isTvmanAbsorbActive = charId === 'tvman' && idx === 7 && Boolean(hud.tvmanAbsorbActive);
             const isBruteAssistUsed = charId === 'brute' && idx === 4 && Boolean(hud.bruteAssistUsed);
+            const isClockTimeStopActive = charId === 'clockman' && idx === 1 && (hud.clockmanTimeStopRemaining ?? 0) > 0;
             const isToggleActive = isSpeakerCoreToggleOn || isInjuredAbsorbToggleOn;
             const isJetpackRestricted =
               charId === 'speakerman' && Boolean(hud.speakermanJetpackActive) && idx !== 2 && idx !== 4;
@@ -208,15 +223,19 @@ export const BottomHud: React.FC<BottomHudProps> = ({
                         ? 'border-purple-400 bg-purple-950/80 ring-2 ring-purple-400/50 animate-pulse'
                         : isTvmanAbsorbActive
                           ? 'border-emerald-400 bg-emerald-950/80 ring-2 ring-emerald-400/50 animate-pulse'
-                          : isDisabled
-                            ? 'border-slate-700 opacity-60 cursor-not-allowed'
-                            : isBattleMode
-                              ? 'border-amber-400 hover:border-amber-200'
-                              : charId === 'tvman' || charId === 'injured_tvman'
-                                ? 'border-purple-400 hover:border-purple-200'
-                                : charId === 'speakerman'
-                                  ? 'border-red-500 hover:border-red-300'
-                                  : 'border-teal-400 hover:border-teal-200'
+                          : isClockTimeStopActive
+                            ? 'border-slate-200 bg-slate-800/90 ring-2 ring-slate-300/60 animate-pulse'
+                            : isDisabled
+                              ? 'border-slate-700 opacity-60 cursor-not-allowed'
+                              : isBattleMode
+                                ? 'border-amber-400 hover:border-amber-200'
+                                : charId === 'tvman' || charId === 'injured_tvman'
+                                  ? 'border-purple-400 hover:border-purple-200'
+                                  : charId === 'speakerman'
+                                    ? 'border-red-500 hover:border-red-300'
+                                    : charId === 'clockman'
+                                      ? 'border-amber-400 hover:border-amber-200'
+                                      : 'border-teal-400 hover:border-teal-200'
                 }`}
               >
                 {onCooldown && (

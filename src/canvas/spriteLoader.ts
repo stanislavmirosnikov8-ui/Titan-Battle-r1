@@ -31,7 +31,8 @@ export type SpriteKey =
   | 'exec_coil'
   | 'exec_scythe_cross'
   | 'exec_scythe_blade'
-  | 'speakerman_knife';
+  | 'speakerman_knife'
+  | 'clockman_shuriken';
 
 const SPRITE_URLS: Partial<Record<SpriteKey, string>> = {
   videotaper: './assets/aistudio/IMG_20261201_213351_489_6f940939.jpg',
@@ -56,6 +57,8 @@ const SPRITE_URLS: Partial<Record<SpriteKey, string>> = {
   astroufo_broken: './assets/aistudio/5226559700260824279_516f8d38.jpg',
   astrojuggernaut: './assets/aistudio/photo_2026-12-04_11-43-22_eb44c0cc.jpg',
   injured_tvman: './assets/aistudio/photo_2026-12-04_11-43-26_58317622.jpg',
+  clockman: './assets/aistudio/photo_2026-12-04_20-30-29_17338a66.jpg',
+  clockman_shuriken: './assets/aistudio/photo_2026-12-04_20-30-25_0b25b9d4.jpg',
 };
 
 const BLACK_BG_KEYS = new Set<SpriteKey>([
@@ -68,6 +71,8 @@ const BLACK_BG_KEYS = new Set<SpriteKey>([
   'exec_scythe_blade',
   'tvman',
   'injured_tvman',
+  'clockman',
+  'clockman_shuriken',
 ]);
 
 const cache = new Map<string, LoadedSprite>();

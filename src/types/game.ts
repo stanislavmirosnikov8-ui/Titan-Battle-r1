@@ -1,4 +1,4 @@
-export type CharacterId = 'videotaper' | 'brute' | 'titan' | 'pcman' | 'executioner' | 'tvman' | 'speakerman' | 'injured_tvman';
+export type CharacterId = 'videotaper' | 'brute' | 'titan' | 'pcman' | 'executioner' | 'tvman' | 'speakerman' | 'injured_tvman' | 'clockman';
 export type EnemyId = 'gman4' | 'scientist' | 'skull' | 'detainer' | 'astroufo' | 'astrojuggernaut';
 export type GamePhase = 'MENU' | 'PLAYING' | 'VICTORY' | 'DEFEAT';
 
@@ -65,6 +65,8 @@ export interface HudSnapshot {
   injuredAbsorbActive?: boolean;
   injuredHasOrb?: boolean;
   bruteAssistUsed?: boolean;
+  clockmanTimeStopRemaining?: number;
+  clockmanShurikenCount?: number;
   cutsceneActive?: boolean;
   damageDealt: number;
   elapsedSeconds: number;

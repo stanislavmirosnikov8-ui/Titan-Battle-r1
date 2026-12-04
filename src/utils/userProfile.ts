@@ -13,7 +13,48 @@ export interface CloudPlayerProfile {
   tvmanDamage: number;
   juggernautKilledByTvman: boolean;
   tvmanAchievementUnlocked: boolean;
+  playtimeSeconds?: number;
+  claimedGrantIds?: string[];
   updatedAt: number;
+}
+
+export const CLOCKMAN_UNLOCK_PLAYTIME_SECONDS = 3600;
+
+const VALID_CHARACTER_IDS = new Set([
+  'videotaper',
+  'brute',
+  'titan',
+  'pcman',
+  'executioner',
+  'tvman',
+  'speakerman',
+  'injured_tvman',
+  'clockman',
+]);
+
+const API_BASE = (
+  (typeof import.meta !== 'undefined' && (import.meta as any).env?.VITE_API_BASE) ||
+  ''
+)
+  .toString()
+  .trim()
+  .replace(/\/+$/, '');
+
+function apiUrl(pathname: string): string {
+  return API_BASE ? `${API_BASE}${pathname}` : pathname;
+}
+
+function sanitizeGrantIds(raw: unknown, maxLen: number = 100): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    if (typeof item === 'string' && /^[a-zA-Z0-9_-]{3,48}$/.test(item) && !seen.has(item)) {
+      seen.add(item);
+      out.push(item);
+    }
+  }
+  return out.slice(-maxLen);
 }
 
 interface TelegramCloudStorage {
@@ -56,6 +97,7 @@ declare global {
             language_code?: string;
           };
           query_id?: string;
+          start_param?: string;
           auth_date?: number;
           hash?: string;
         };
@@ -381,21 +423,84 @@ export function unlockTvmanAchievement(userId: string): void {
   } catch {}
 }
 
+export function getPlaytimeStorageKey(userId: string): string {
+  return `titan_playtime_seconds_${userId}`;
+}
+
+export function loadPlaytimeSeconds(userId: string): number {
+  if (typeof window === 'undefined') return 0;
+  try {
+    const raw = localStorage.getItem(getPlaytimeStorageKey(userId));
+    if (raw) {
+      const parsed = parseInt(raw, 10);
+      if (!isNaN(parsed) && parsed >= 0) return parsed;
+    }
+  } catch {}
+  return 0;
+}
+
+export function savePlaytimeSeconds(userId: string, seconds: number): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const safe = Math.max(0, Math.min(1_000_000_000, Math.floor(seconds)));
+    localStorage.setItem(getPlaytimeStorageKey(userId), String(safe));
+  } catch {}
+}
+
+export function getClaimedGrantsStorageKey(userId: string): string {
+  return `titan_claimed_grants_${userId}`;
+}
+
+export function loadClaimedGrantIds(userId: string): string[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(getClaimedGrantsStorageKey(userId));
+    if (raw) {
+      return sanitizeGrantIds(JSON.parse(raw), 100);
+    }
+  } catch {}
+  return [];
+}
+
+export function saveClaimedGrantIds(userId: string, ids: string[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(getClaimedGrantsStorageKey(userId), JSON.stringify(sanitizeGrantIds(ids, 100)));
+  } catch {}
+}
+
 export function buildLocalProfileSnapshot(userId: string): CloudPlayerProfile {
+  const playtimeSeconds = loadPlaytimeSeconds(userId);
+  const unlockedChars = loadUnlockedChars(userId);
+  if (playtimeSeconds >= CLOCKMAN_UNLOCK_PLAYTIME_SECONDS) {
+    unlockedChars.clockman = true;
+  }
   return {
     coins: loadLocalCoins(userId),
-    unlockedChars: loadUnlockedChars(userId),
+    unlockedChars,
     customNickname: getCustomNickname() || undefined,
     tvmanDamage: loadTvmanDamage(userId),
     juggernautKilledByTvman: isJuggernautKilledByTvman(userId),
     tvmanAchievementUnlocked: isTvmanAchievementUnlocked(userId),
+    playtimeSeconds,
+    claimedGrantIds: loadClaimedGrantIds(userId),
     updatedAt: loadLocalUpdatedAt(userId) || Date.now(),
   };
 }
 
 export function applyProfileLocally(userId: string, profile: CloudPlayerProfile): void {
   saveLocalCoins(userId, profile.coins);
-  saveUnlockedChars(userId, profile.unlockedChars);
+  const playtime = Math.max(0, Math.floor(profile.playtimeSeconds || 0));
+  const unlocked = { ...profile.unlockedChars };
+  if (playtime >= CLOCKMAN_UNLOCK_PLAYTIME_SECONDS) {
+    unlocked.clockman = true;
+  }
+  saveUnlockedChars(userId, unlocked);
+  savePlaytimeSeconds(userId, playtime);
+  if (Array.isArray(profile.claimedGrantIds)) {
+    const mergedIds = sanitizeGrantIds([...loadClaimedGrantIds(userId), ...profile.claimedGrantIds], 100);
+    saveClaimedGrantIds(userId, mergedIds);
+  }
   if (profile.customNickname) {
     setCustomNickname(profile.customNickname);
   }
@@ -413,23 +518,32 @@ export function applyProfileLocally(userId: string, profile: CloudPlayerProfile)
 
 function sanitizeIncomingProfile(raw: any): CloudPlayerProfile | null {
   if (!raw || typeof raw !== 'object') return null;
+  const playtimeSeconds =
+    typeof raw.playtimeSeconds === 'number' && isFinite(raw.playtimeSeconds) && raw.playtimeSeconds >= 0
+      ? Math.min(1_000_000_000, Math.floor(raw.playtimeSeconds))
+      : 0;
   const unlockedChars: Record<string, boolean> = { videotaper: true, brute: true };
   if (raw.unlockedChars && typeof raw.unlockedChars === 'object') {
     for (const [k, v] of Object.entries(raw.unlockedChars)) {
-      if (v) unlockedChars[k] = true;
+      if (v && VALID_CHARACTER_IDS.has(k)) unlockedChars[k] = true;
     }
   }
+  if (playtimeSeconds >= CLOCKMAN_UNLOCK_PLAYTIME_SECONDS) {
+    unlockedChars.clockman = true;
+  }
   return {
-    coins: typeof raw.coins === 'number' && isFinite(raw.coins) && raw.coins >= 0 ? Math.floor(raw.coins) : 0,
+    coins: typeof raw.coins === 'number' && isFinite(raw.coins) && raw.coins >= 0 ? Math.min(1_000_000_000, Math.floor(raw.coins)) : 0,
     unlockedChars,
     customNickname: typeof raw.customNickname === 'string' && raw.customNickname.trim()
       ? raw.customNickname.trim().slice(0, 20)
       : undefined,
     tvmanDamage: typeof raw.tvmanDamage === 'number' && isFinite(raw.tvmanDamage) && raw.tvmanDamage >= 0
-      ? Math.floor(raw.tvmanDamage)
+      ? Math.min(1_000_000_000, Math.floor(raw.tvmanDamage))
       : 0,
     juggernautKilledByTvman: Boolean(raw.juggernautKilledByTvman),
     tvmanAchievementUnlocked: Boolean(raw.tvmanAchievementUnlocked),
+    playtimeSeconds,
+    claimedGrantIds: sanitizeGrantIds(raw.claimedGrantIds, 100),
     updatedAt: typeof raw.updatedAt === 'number' && isFinite(raw.updatedAt) ? raw.updatedAt : 0,
   };
 }
@@ -448,6 +562,7 @@ export async function loadProfileFromTelegramCloud(): Promise<CloudPlayerProfile
 export async function saveProfileToTelegramCloud(profile: CloudPlayerProfile): Promise<boolean> {
   if (!isTelegramCloudAvailable()) return false;
   try {
+    const compactGrants = sanitizeGrantIds(profile.claimedGrantIds, 40);
     const compact: CloudPlayerProfile = {
       coins: Math.max(0, Math.floor(profile.coins)),
       unlockedChars: { videotaper: true, brute: true, ...profile.unlockedChars },
@@ -455,6 +570,8 @@ export async function saveProfileToTelegramCloud(profile: CloudPlayerProfile): P
       tvmanDamage: Math.max(0, Math.floor(profile.tvmanDamage)),
       juggernautKilledByTvman: Boolean(profile.juggernautKilledByTvman),
       tvmanAchievementUnlocked: Boolean(profile.tvmanAchievementUnlocked),
+      playtimeSeconds: Math.max(0, Math.floor(profile.playtimeSeconds || 0)),
+      ...(compactGrants.length > 0 ? { claimedGrantIds: compactGrants } : {}),
       updatedAt: profile.updatedAt || Date.now(),
     };
     return await setTelegramCloudItem(TG_CLOUD_PROFILE_KEY, JSON.stringify(compact));
@@ -463,14 +580,25 @@ export async function saveProfileToTelegramCloud(profile: CloudPlayerProfile): P
   }
 }
 
+export function getTelegramUsername(): string | undefined {
+  if (typeof window === 'undefined') return undefined;
+  const raw = window.Telegram?.WebApp?.initDataUnsafe?.user?.username;
+  return typeof raw === 'string' && raw.trim() ? raw.trim() : undefined;
+}
+
 export async function saveProfileEverywhere(
   userId: string,
   profile: CloudPlayerProfile,
   forceSync: boolean = true
 ): Promise<void> {
+  const mergedGrantIds = sanitizeGrantIds(
+    [...loadClaimedGrantIds(userId), ...(profile.claimedGrantIds || [])],
+    100
+  );
   const stamped: CloudPlayerProfile = {
     ...profile,
     unlockedChars: { videotaper: true, brute: true, ...profile.unlockedChars },
+    claimedGrantIds: mergedGrantIds,
     updatedAt: profile.updatedAt || Date.now(),
   };
 
@@ -479,12 +607,14 @@ export async function saveProfileEverywhere(
   // Persist to Telegram CloudStorage (survives remixes, URL changes, and server resets)
   saveProfileToTelegramCloud(stamped).catch(() => {});
 
+  const username = getTelegramUsername();
+
   // Persist to backend server
   try {
-    await fetch(`/api/profile/${encodeURIComponent(userId)}`, {
+    await fetch(apiUrl(`/api/profile/${encodeURIComponent(userId)}`), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...stamped, forceSync }),
+      body: JSON.stringify({ ...stamped, ...(username ? { username } : {}), forceSync }),
       signal: AbortSignal.timeout(4000),
     });
   } catch {
@@ -517,6 +647,10 @@ function mergeProfiles(
 
   // Merge cumulative achievements & stats
   const tvmanDamage = Math.max(...sources.map((s) => s.tvmanDamage || 0), 0);
+  const playtimeSeconds = Math.max(...sources.map((s) => s.playtimeSeconds || 0), 0);
+  if (playtimeSeconds >= CLOCKMAN_UNLOCK_PLAYTIME_SECONDS) {
+    unlockedChars.clockman = true;
+  }
   const juggernautKilledByTvman = sources.some((s) => s.juggernautKilledByTvman);
   const tvmanAchievementUnlocked =
     sources.some((s) => s.tvmanAchievementUnlocked) ||
@@ -545,6 +679,11 @@ function mergeProfiles(
     server?.customNickname ||
     undefined;
 
+  const claimedGrantIds = sanitizeGrantIds(
+    sources.flatMap((s) => (Array.isArray(s.claimedGrantIds) ? s.claimedGrantIds : [])),
+    100
+  );
+
   const updatedAt = Math.max(...sources.map((s) => s.updatedAt || 0), Date.now());
 
   return {
@@ -554,6 +693,8 @@ function mergeProfiles(
     tvmanDamage,
     juggernautKilledByTvman,
     tvmanAchievementUnlocked,
+    playtimeSeconds,
+    claimedGrantIds,
     updatedAt,
   };
 }
@@ -564,22 +705,214 @@ function mergeProfiles(
  * 2. Telegram WebApp CloudStorage (persists across remixes & domains per bot+user)
  * 3. Backend /api/profile/:userId
  */
-export async function syncFullProfile(userId: string): Promise<CloudPlayerProfile> {
+export interface ClaimedGrantInfo {
+  coins: number;
+  units: string[];
+  ids?: string[];
+}
+
+export interface ParsedGiftItem {
+  id: string;
+  coins: number;
+  units: string[];
+}
+
+export interface ParsedGiftToken {
+  username?: string;
+  items: ParsedGiftItem[];
+}
+
+function decodeBase64UrlToUtf8(b64url: string): string {
+  const normalized = b64url.replace(/-/g, '+').replace(/_/g, '/');
+  const padLen = (4 - (normalized.length % 4)) % 4;
+  const binary = atob(normalized + '='.repeat(padLen));
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new TextDecoder().decode(bytes);
+}
+
+/**
+ * Parses a one-time GIFT1-... reward token (or full URL containing ?grant=GIFT1-...)
+ */
+export function parseGiftCode(rawInput: string): ParsedGiftToken | null {
+  try {
+    let token = String(rawInput || '').trim();
+    if (!token) return null;
+
+    if (token.startsWith('http://') || token.startsWith('https://')) {
+      const parsedUrl = new URL(token);
+      token = (parsedUrl.searchParams.get('grant') || '').trim();
+    } else if (token.includes('grant=GIFT1-')) {
+      const m = token.match(/grant=(GIFT1-[A-Za-z0-9_-]+)/);
+      token = m ? m[1] : '';
+    }
+
+    if (!token.startsWith('GIFT1-')) return null;
+    const body = token.slice('GIFT1-'.length);
+    if (!/^[A-Za-z0-9_+/=-]{4,4096}$/.test(body)) return null;
+
+    const json = decodeBase64UrlToUtf8(body);
+    const data = JSON.parse(json);
+    if (!data || typeof data !== 'object') return null;
+
+    const rawUser = typeof data.u === 'string' ? data.u.replace(/^@+/, '').trim().toLowerCase() : '';
+    const username = /^[a-z0-9_]{3,32}$/.test(rawUser) ? rawUser : undefined;
+
+    const parseItem = (raw: any): ParsedGiftItem | null => {
+      if (!raw || typeof raw !== 'object') return null;
+      const id = typeof raw.id === 'string' && /^[a-zA-Z0-9_-]{3,48}$/.test(raw.id) ? raw.id : '';
+      if (!id) return null;
+      const coins =
+        typeof raw.c === 'number' && isFinite(raw.c) && raw.c >= 0
+          ? Math.min(100_000_000, Math.floor(raw.c))
+          : 0;
+      const units: string[] = Array.isArray(raw.h)
+        ? Array.from(new Set<string>(raw.h.filter((u: unknown): u is string => typeof u === 'string' && VALID_CHARACTER_IDS.has(u))))
+        : [];
+      if (coins <= 0 && units.length === 0) return null;
+      return { id, coins, units };
+    };
+
+    const items: ParsedGiftItem[] = [];
+    if (data.v === 1) {
+      const one = parseItem(data);
+      if (one) items.push(one);
+    } else if (data.v === 2 && Array.isArray(data.g)) {
+      for (const entry of data.g.slice(0, 25)) {
+        const parsed = parseItem(entry);
+        if (parsed) items.push(parsed);
+      }
+    } else {
+      return null;
+    }
+
+    if (items.length === 0) return null;
+    return { username, items };
+  } catch {
+    return null;
+  }
+}
+
+function readPendingUrlGrant(): ParsedGiftToken | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const fromQuery = params.get('grant');
+    if (fromQuery) {
+      const parsed = parseGiftCode(fromQuery);
+      if (parsed) return parsed;
+    }
+    const startParam = window.Telegram?.WebApp?.initDataUnsafe?.start_param;
+    if (typeof startParam === 'string' && startParam.startsWith('GIFT1-')) {
+      const parsed = parseGiftCode(startParam);
+      if (parsed) return parsed;
+    }
+  } catch {}
+  return null;
+}
+
+function clearUrlGrantParam(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('grant')) {
+      url.searchParams.delete('grant');
+      window.history.replaceState({}, document.title, url.pathname + url.search + url.hash);
+    }
+  } catch {}
+}
+
+export async function redeemGiftCode(
+  userId: string,
+  rawCode: string,
+  explicitUsername?: string
+): Promise<
+  | { ok: true; coins: number; units: string[]; profile: CloudPlayerProfile }
+  | { ok: false; reason: 'invalid' | 'wrong_user' | 'already_claimed' }
+> {
+  const parsed = parseGiftCode(rawCode);
+  if (!parsed) return { ok: false, reason: 'invalid' };
+
+  const tgUsername = (explicitUsername || getTelegramUsername() || '').replace(/^@+/, '').trim().toLowerCase();
+  if (parsed.username && tgUsername && tgUsername !== parsed.username) {
+    return { ok: false, reason: 'wrong_user' };
+  }
+
+  const snapshot = buildLocalProfileSnapshot(userId);
+  const claimedSet = new Set<string>(snapshot.claimedGrantIds || []);
+  const freshItems = parsed.items.filter((it) => !claimedSet.has(it.id));
+  if (freshItems.length === 0) {
+    return { ok: false, reason: 'already_claimed' };
+  }
+
+  let addedCoins = 0;
+  const addedUnitSet = new Set<string>();
+  const unlockedChars: Record<string, boolean> = { videotaper: true, brute: true, ...snapshot.unlockedChars };
+  const newIds: string[] = [];
+
+  for (const item of freshItems) {
+    addedCoins = Math.min(100_000_000, addedCoins + item.coins);
+    for (const u of item.units) {
+      if (VALID_CHARACTER_IDS.has(u)) {
+        unlockedChars[u] = true;
+        addedUnitSet.add(u);
+      }
+    }
+    newIds.push(item.id);
+  }
+
+  const updated: CloudPlayerProfile = {
+    ...snapshot,
+    coins: Math.min(1_000_000_000, Math.max(0, snapshot.coins + addedCoins)),
+    unlockedChars,
+    claimedGrantIds: sanitizeGrantIds([...claimedSet, ...newIds], 100),
+    updatedAt: Date.now(),
+  };
+
+  await saveProfileEverywhere(userId, updated, true);
+  return { ok: true, coins: addedCoins, units: Array.from(addedUnitSet), profile: updated };
+}
+
+export async function syncFullProfile(
+  userId: string,
+  explicitUsername?: string
+): Promise<CloudPlayerProfile & { claimedGrant?: ClaimedGrantInfo }> {
   const hasLocal = hasLocalProfileSaved(userId);
   const local = buildLocalProfileSnapshot(userId);
   if (!hasLocal) {
     local.updatedAt = 0;
   }
 
+  const tgUsername = explicitUsername || getTelegramUsername();
+  const profileUrl = apiUrl(
+    tgUsername
+      ? `/api/profile/${encodeURIComponent(userId)}?username=${encodeURIComponent(tgUsername)}`
+      : `/api/profile/${encodeURIComponent(userId)}`
+  );
+
+  let serverClaimedGrant: ClaimedGrantInfo | undefined;
+
   const [tgCloud, serverProfile] = await Promise.all([
     loadProfileFromTelegramCloud(),
     (async (): Promise<CloudPlayerProfile | null> => {
       try {
-        const res = await fetch(`/api/profile/${encodeURIComponent(userId)}`, {
+        const res = await fetch(profileUrl, {
           signal: AbortSignal.timeout(5000),
         });
         if (!res.ok) return null;
         const data = await res.json();
+        if (data?.claimedGrant && typeof data.claimedGrant === 'object') {
+          const grantCoins = typeof data.claimedGrant.coins === 'number' ? Math.max(0, Math.floor(data.claimedGrant.coins)) : 0;
+          const grantUnits = Array.isArray(data.claimedGrant.units)
+            ? data.claimedGrant.units.filter((u: unknown): u is string => typeof u === 'string' && VALID_CHARACTER_IDS.has(u))
+            : [];
+          const grantIds = sanitizeGrantIds(data.claimedGrant.ids, 50);
+          if (grantCoins > 0 || grantUnits.length > 0) {
+            serverClaimedGrant = { coins: grantCoins, units: grantUnits, ids: grantIds };
+          }
+        }
         return sanitizeIncomingProfile(data);
       } catch {
         return null;
@@ -587,16 +920,89 @@ export async function syncFullProfile(userId: string): Promise<CloudPlayerProfil
     })(),
   ]);
 
-  const merged = mergeProfiles(local, hasLocal, tgCloud, serverProfile);
+  // Subtract newly claimed grant coins & remove its newly added IDs from serverProfile before base merge
+  // so we can deduplicate against local/Telegram CloudStorage claimedGrantIds cleanly
+  const newServerIdSet = new Set(serverClaimedGrant?.ids || []);
+  const serverBaseProfile =
+    serverProfile && serverClaimedGrant
+      ? {
+          ...serverProfile,
+          coins: Math.max(0, serverProfile.coins - serverClaimedGrant.coins),
+          claimedGrantIds: (serverProfile.claimedGrantIds || []).filter((id) => !newServerIdSet.has(id)),
+        }
+      : serverProfile;
+
+  const merged = mergeProfiles(local, hasLocal, tgCloud, serverBaseProfile);
+  const claimedSet = new Set<string>(merged.claimedGrantIds || []);
+
+  let totalGrantCoins = 0;
+  const totalGrantUnits = new Set<string>();
+  const newlyClaimedIds: string[] = [];
+
+  if (serverClaimedGrant) {
+    const serverIds = serverClaimedGrant.ids || [];
+    const alreadyAllClaimed = serverIds.length > 0 && serverIds.every((id) => claimedSet.has(id));
+    if (!alreadyAllClaimed) {
+      totalGrantCoins += serverClaimedGrant.coins;
+      for (const unitId of serverClaimedGrant.units) {
+        merged.unlockedChars[unitId] = true;
+        totalGrantUnits.add(unitId);
+      }
+      for (const id of serverIds) {
+        claimedSet.add(id);
+        newlyClaimedIds.push(id);
+      }
+    }
+  }
+
+  // Also redeem any ?grant=GIFT1-... passed by the Telegram bot link (works offline / on GitHub Pages!)
+  const urlGrant = readPendingUrlGrant();
+  if (urlGrant) {
+    const normTgUser = (tgUsername || '').replace(/^@+/, '').trim().toLowerCase();
+    const userMatches = !urlGrant.username || !normTgUser || urlGrant.username === normTgUser;
+    if (userMatches) {
+      for (const item of urlGrant.items) {
+        if (claimedSet.has(item.id)) continue;
+        totalGrantCoins = Math.min(100_000_000, totalGrantCoins + item.coins);
+        for (const u of item.units) {
+          if (VALID_CHARACTER_IDS.has(u)) {
+            merged.unlockedChars[u] = true;
+            totalGrantUnits.add(u);
+          }
+        }
+        claimedSet.add(item.id);
+        newlyClaimedIds.push(item.id);
+      }
+    }
+    clearUrlGrantParam();
+  }
+
+  let claimedGrant: ClaimedGrantInfo | undefined;
+  if (totalGrantCoins > 0 || totalGrantUnits.size > 0) {
+    merged.coins = Math.min(1_000_000_000, Math.max(0, merged.coins + totalGrantCoins));
+    merged.claimedGrantIds = sanitizeGrantIds(Array.from(claimedSet), 100);
+    merged.updatedAt = Date.now();
+    claimedGrant = {
+      coins: totalGrantCoins,
+      units: Array.from(totalGrantUnits),
+      ids: newlyClaimedIds,
+    };
+  } else if (newlyClaimedIds.length > 0) {
+    merged.claimedGrantIds = sanitizeGrantIds(Array.from(claimedSet), 100);
+  }
+
   applyProfileLocally(userId, merged);
 
   // Push merged profile back to Telegram Cloud and Server if anything changed or was missing
   const needTgPush =
     isTelegramCloudAvailable() &&
-    (!tgCloud ||
+    (Boolean(claimedGrant) ||
+      !tgCloud ||
       tgCloud.coins !== merged.coins ||
       Object.keys(merged.unlockedChars).length > Object.keys(tgCloud.unlockedChars).length ||
+      (merged.claimedGrantIds?.length || 0) > (tgCloud.claimedGrantIds?.length || 0) ||
       tgCloud.tvmanDamage < merged.tvmanDamage ||
+      (tgCloud.playtimeSeconds || 0) < (merged.playtimeSeconds || 0) ||
       tgCloud.tvmanAchievementUnlocked !== merged.tvmanAchievementUnlocked);
 
   if (needTgPush) {
@@ -604,22 +1010,25 @@ export async function syncFullProfile(userId: string): Promise<CloudPlayerProfil
   }
 
   const needServerPush =
+    Boolean(claimedGrant) ||
     !serverProfile ||
     serverProfile.coins !== merged.coins ||
     Object.keys(merged.unlockedChars).length > Object.keys(serverProfile.unlockedChars).length ||
+    (merged.claimedGrantIds?.length || 0) > (serverProfile.claimedGrantIds?.length || 0) ||
     serverProfile.tvmanDamage < merged.tvmanDamage ||
+    (serverProfile.playtimeSeconds || 0) < (merged.playtimeSeconds || 0) ||
     serverProfile.tvmanAchievementUnlocked !== merged.tvmanAchievementUnlocked;
 
   if (needServerPush) {
-    fetch(`/api/profile/${encodeURIComponent(userId)}`, {
+    fetch(apiUrl(`/api/profile/${encodeURIComponent(userId)}`), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...merged, forceSync: true }),
+      body: JSON.stringify({ ...merged, ...(tgUsername ? { username: tgUsername } : {}), forceSync: true }),
       signal: AbortSignal.timeout(4000),
     }).catch(() => {});
   }
 
-  return merged;
+  return claimedGrant ? { ...merged, claimedGrant } : merged;
 }
 
 /**
@@ -635,6 +1044,7 @@ export function exportProgressCode(userId: string): string {
     d: snapshot.tvmanDamage,
     j: snapshot.juggernautKilledByTvman ? 1 : 0,
     a: snapshot.tvmanAchievementUnlocked ? 1 : 0,
+    p: snapshot.playtimeSeconds || 0,
   };
   const json = JSON.stringify(payload);
   const bytes = new TextEncoder().encode(json);
@@ -662,6 +1072,7 @@ export function parseProgressCode(rawCode: string): CloudPlayerProfile | null {
     const data = JSON.parse(json);
     if (!data || data.v !== 1) return null;
 
+    const playtimeSeconds = typeof data.p === 'number' && data.p >= 0 ? Math.floor(data.p) : 0;
     const unlockedChars: Record<string, boolean> = { videotaper: true, brute: true };
     if (Array.isArray(data.u)) {
       for (const id of data.u) {
@@ -669,6 +1080,9 @@ export function parseProgressCode(rawCode: string): CloudPlayerProfile | null {
           unlockedChars[id] = true;
         }
       }
+    }
+    if (playtimeSeconds >= CLOCKMAN_UNLOCK_PLAYTIME_SECONDS) {
+      unlockedChars.clockman = true;
     }
 
     return {
@@ -678,6 +1092,7 @@ export function parseProgressCode(rawCode: string): CloudPlayerProfile | null {
       tvmanDamage: typeof data.d === 'number' && data.d >= 0 ? Math.floor(data.d) : 0,
       juggernautKilledByTvman: Boolean(data.j),
       tvmanAchievementUnlocked: Boolean(data.a),
+      playtimeSeconds,
       updatedAt: Date.now(),
     };
   } catch {
@@ -693,7 +1108,7 @@ export async function syncCoinsWithServer(userId: string, localCoins: number): P
 
 export async function addCoinOnServer(userId: string, amount: number = 1): Promise<void> {
   try {
-    await fetch(`/api/coins/${encodeURIComponent(userId)}/add`, {
+    await fetch(apiUrl(`/api/coins/${encodeURIComponent(userId)}/add`), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ amount }),

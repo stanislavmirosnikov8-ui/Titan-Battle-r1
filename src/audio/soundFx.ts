@@ -1,5 +1,13 @@
-type SampleKey = 'orb' | 'explosion' | 'laser' | 'fire' | 'speakerWave' | 'speakerJetpack';
-export type BgmMode = 'menu' | 'battle' | 'none';
+type SampleKey =
+  | 'orb'
+  | 'explosion'
+  | 'laser'
+  | 'fire'
+  | 'speakerWave'
+  | 'speakerJetpack'
+  | 'clockmanSfx'
+  | 'clockmanTimeStop';
+export type BgmMode = 'menu' | 'battle' | 'clockman_battle' | 'none';
 
 const SAMPLE_URLS: Record<SampleKey, string> = {
   orb: './assets/aistudio/lasershot2_0f03c159.mp3',
@@ -8,16 +16,20 @@ const SAMPLE_URLS: Record<SampleKey, string> = {
   fire: './assets/aistudio/fire-of-update-titan-cameraman_e0c23430.mp3',
   speakerWave: './assets/aistudio/Voicy_UTSM_Sound_Wave_47d0e211.mp3',
   speakerJetpack: './assets/aistudio/Voicy_UTSM_Jetpack_4cbc8aa6.mp3',
+  clockmanSfx: './assets/aistudio/clockman-titan-sound-effect_iuOiRM7_c95f8ad4.mp3',
+  clockmanTimeStop: './assets/aistudio/the-sound-of-time-slowing-down_deba16b4.mp3',
 };
 
 const BGM_URLS: Record<Exclude<BgmMode, 'none'>, string> = {
   menu: './assets/aistudio/Mili_Compass_a49465a0.mp3',
   battle: './assets/aistudio/DM_DOKURO_-_Roar_of_The_Jungle_Dragon__SkySound7.com___1___2__0966f655.mp3',
+  clockman_battle: './assets/aistudio/I_Am_The_Time.mp3.mpeg_d7aaffa2.mp3',
 };
 
 const BGM_VOLUMES: Record<Exclude<BgmMode, 'none'>, number> = {
   menu: 0.28,
   battle: 0.30,
+  clockman_battle: 0.34,
 };
 
 export class SoundFX {
@@ -52,7 +64,7 @@ export class SoundFX {
   public setBgmMode(mode: BgmMode, restart = false) {
     this.currentBgmMode = mode;
 
-    (['menu', 'battle'] as const).forEach((key) => {
+    (['menu', 'battle', 'clockman_battle'] as const).forEach((key) => {
       if (key !== mode) {
         const other = this.bgmTracks[key];
         if (other && !other.paused) {
@@ -157,7 +169,7 @@ export class SoundFX {
 
   public toggleMute(): boolean {
     this.muted = !this.muted;
-    (['menu', 'battle'] as const).forEach((key) => {
+    (['menu', 'battle', 'clockman_battle'] as const).forEach((key) => {
       const track = this.bgmTracks[key];
       if (!track) return;
       track.muted = this.muted;
@@ -438,6 +450,32 @@ export class SoundFX {
       this.playNoise(0.18, 0.11, 700);
     } else {
       this.playTone(540, 210, 0.22, 'triangle', 0.13);
+    }
+  }
+
+  public clockmanSfx() {
+    const played = this.playSample('clockmanSfx', {
+      offset: 0,
+      gain: 0.56,
+      fadeIn: 0.008,
+      fadeOut: 0.22,
+      minInterval: 0.14,
+    });
+    if (!played) {
+      this.playTone(620, 310, 0.24, 'triangle', 0.16);
+    }
+  }
+
+  public clockmanTimeStop() {
+    const played = this.playSample('clockmanTimeStop', {
+      offset: 0,
+      gain: 0.65,
+      fadeIn: 0.01,
+      fadeOut: 0.25,
+      minInterval: 0.4,
+    });
+    if (!played) {
+      this.playTone(380, 60, 0.55, 'sawtooth', 0.22);
     }
   }
 

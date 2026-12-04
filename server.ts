@@ -3,6 +3,7 @@ import dotenv from 'dotenv';
 import path from 'path';
 import fs from 'fs';
 import http from 'http';
+import crypto from 'crypto';
 import { WebSocketServer, WebSocket } from 'ws';
 import { fileURLToPath } from 'url';
 
@@ -11,39 +12,705 @@ dotenv.config();
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const SHARED_APP_URL = 'https://ais-pre-7dw7ga7mp7ey4xnxgbdfao-764215711450.europe-west1.run.app';
-const GITHUB_APP_URL = 'https://banper4ik.github.io/Universe-skibidi-battle-r1/';
+const GITHUB_APP_URL = 'https://stanislavmirosnikov8-ui.github.io/Titan-Battle-r1/';
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '9148755956:AAH6jduv9-PQjK0HZMlRteYvJ_DsgGfJzVk';
-const rawAppUrl = (process.env.APP_URL || process.env.SHARED_APP_URL || SHARED_APP_URL || GITHUB_APP_URL).trim();
-const APP_URL = rawAppUrl.startsWith('http') && rawAppUrl !== 'MY_APP_URL'
-  ? rawAppUrl.replace('://ais-dev-', '://ais-pre-')
-  : SHARED_APP_URL;
+const rawBotUrl = (process.env.BOT_WEBAPP_URL || GITHUB_APP_URL).trim();
+const APP_URL = rawBotUrl.startsWith('http') ? rawBotUrl : GITHUB_APP_URL;
 
 let lastUpdateId = 0;
 let isPollingRunning = false;
 
+const ADMIN_TG_USERNAME = 'perezc4el';
+const BASE_PAGE_SIZE = 3;
+const AUTO_REPORT_INTERVAL_MS = 30 * 60 * 1000;
+
+const dataDir = path.join(__dirname, '.data');
+const coinsFile = path.join(dataDir, 'user_coins.json');
+const profilesFile = path.join(dataDir, 'user_profiles.json');
+const usernameMapFile = path.join(dataDir, 'username_map.json');
+const pendingGrantsFile = path.join(dataDir, 'pending_grants.json');
+const adminStateFile = path.join(dataDir, 'admin_state.json');
+const userChatsFile = path.join(dataDir, 'user_chats.json');
+
+const UNIT_DISPLAY_NAMES: Record<string, string> = {
+  videotaper: 'Prototype Videotaper',
+  brute: 'Prototype Brute',
+  titan: 'Upgrade Titan Camera Man',
+  pcman: 'PC Man Titan',
+  executioner: 'Semi-Titan Executioner',
+  tvman: 'Upgrade Titan TV Man',
+  speakerman: 'Upgrade Titan Speaker Man',
+  injured_tvman: 'Injured Upgrade Titan TV Man',
+  clockman: 'Titan Clock Man',
+};
+
+const UNIT_ALIASES: Record<string, string> = {
+  videotaper: 'videotaper',
+  'prototype videotaper': 'videotaper',
+  'видеотапер': 'videotaper',
+  'тапер': 'videotaper',
+  'прототип видеотапер': 'videotaper',
+
+  brute: 'brute',
+  'prototype brute': 'brute',
+  'брут': 'brute',
+  'прототип брут': 'brute',
+
+  titan: 'titan',
+  'upgrade titan camera man': 'titan',
+  'upgrade titan cameraman': 'titan',
+  'titan camera man': 'titan',
+  'titan cameraman': 'titan',
+  cameraman: 'titan',
+  utc: 'titan',
+  utcm: 'titan',
+  'титан камерамен': 'titan',
+  'титан камера мен': 'titan',
+  'апгрейд титан камерамен': 'titan',
+  'апгрейд титан камера мен': 'titan',
+  'камерамен': 'titan',
+
+  pcman: 'pcman',
+  'pc man': 'pcman',
+  'pc man titan': 'pcman',
+  pc: 'pcman',
+  'пк мен': 'pcman',
+  'пкмен': 'pcman',
+  'пк мен титан': 'pcman',
+  'титан пк': 'pcman',
+
+  executioner: 'executioner',
+  'semi titan executioner': 'executioner',
+  'полутитан палач': 'executioner',
+  'палач': 'executioner',
+  'экзекуционер': 'executioner',
+  'экзекутор': 'executioner',
+
+  tvman: 'tvman',
+  'tv man': 'tvman',
+  'upgrade titan tv man': 'tvman',
+  'upgrade titan tvman': 'tvman',
+  'titan tv man': 'tvman',
+  'titan tvman': 'tvman',
+  uttv: 'tvman',
+  uttvm: 'tvman',
+  'тв мен': 'tvman',
+  'твмен': 'tvman',
+  'титан тв мен': 'tvman',
+  'титан твмен': 'tvman',
+  'апгрейд титан тв мен': 'tvman',
+
+  speakerman: 'speakerman',
+  'speaker man': 'speakerman',
+  'upgrade titan speaker man': 'speakerman',
+  'upgrade titan speakerman': 'speakerman',
+  'titan speaker man': 'speakerman',
+  'titan speakerman': 'speakerman',
+  utsm: 'speakerman',
+  'спикермен': 'speakerman',
+  'спикер мен': 'speakerman',
+  'титан спикермен': 'speakerman',
+  'титан спикер мен': 'speakerman',
+  'апгрейд титан спикермен': 'speakerman',
+
+  injured_tvman: 'injured_tvman',
+  'injured tvman': 'injured_tvman',
+  'injured tv man': 'injured_tvman',
+  'injured upgrade titan tv man': 'injured_tvman',
+  'injured upgrade titan tvman': 'injured_tvman',
+  injured: 'injured_tvman',
+  'раненый тв мен': 'injured_tvman',
+  'раненый твмен': 'injured_tvman',
+  'раненый титан тв мен': 'injured_tvman',
+  'поврежденный тв мен': 'injured_tvman',
+
+  clockman: 'clockman',
+  'clock man': 'clockman',
+  'titan clock man': 'clockman',
+  'titan clockman': 'clockman',
+  clock: 'clockman',
+  'клок': 'clockman',
+  'клокмен': 'clockman',
+  'клок мен': 'clockman',
+  'титан клокмен': 'clockman',
+  'титан клок мен': 'clockman',
+  'клок титан': 'clockman',
+  'часовщик': 'clockman',
+};
+
+function resolveUnitId(rawName: string): string | null {
+  const cleaned = rawName
+    .toLowerCase()
+    .replace(/[\s_-]+/g, ' ')
+    .trim();
+  if (!cleaned) return null;
+  if (UNIT_ALIASES[cleaned]) return UNIT_ALIASES[cleaned];
+  const underscores = cleaned.replace(/\s+/g, '_');
+  if (UNIT_DISPLAY_NAMES[underscores]) return underscores;
+  return null;
+}
+
+function normalizeTgUsername(raw: string): string {
+  const cleaned = String(raw || '').replace(/^@+/, '').trim().toLowerCase();
+  return /^[a-z0-9_]{3,32}$/.test(cleaned) ? cleaned : '';
+}
+
+function isSafeUserId(raw: string): boolean {
+  return /^[a-zA-Z0-9_-]{1,64}$/.test(raw);
+}
+
+function sanitizeGrantIds(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    if (typeof item === 'string' && /^[a-zA-Z0-9_-]{3,48}$/.test(item) && !seen.has(item)) {
+      seen.add(item);
+      out.push(item);
+    }
+  }
+  return out.slice(-100);
+}
+
+function readJsonFile<T>(filePath: string, fallback: T): T {
+  try {
+    if (fs.existsSync(filePath)) {
+      return JSON.parse(fs.readFileSync(filePath, 'utf-8')) as T;
+    }
+  } catch {}
+  return fallback;
+}
+
+function writeJsonFile(filePath: string, data: unknown) {
+  try {
+    if (!fs.existsSync(dataDir)) {
+      fs.mkdirSync(dataDir, { recursive: true });
+    }
+    fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf-8');
+  } catch (err) {
+    console.warn(`[Server] Failed to write ${path.basename(filePath)}:`, err);
+  }
+}
+
+function getCoinsData(): Record<string, number> {
+  return readJsonFile<Record<string, number>>(coinsFile, {});
+}
+
+function saveCoinsData(data: Record<string, number>) {
+  writeJsonFile(coinsFile, data);
+}
+
+function getProfilesData(): Record<string, any> {
+  return readJsonFile<Record<string, any>>(profilesFile, {});
+}
+
+function saveProfilesData(data: Record<string, any>) {
+  writeJsonFile(profilesFile, data);
+}
+
+function getUsernameMap(): Record<string, string> {
+  return readJsonFile<Record<string, string>>(usernameMapFile, {});
+}
+
+function saveUsernameMapping(username: string, userId: string) {
+  const norm = normalizeTgUsername(username);
+  if (!norm || !userId || userId.startsWith('guest_') || !isSafeUserId(userId)) return;
+  const map = getUsernameMap();
+  if (map[norm] !== userId) {
+    map[norm] = userId;
+    writeJsonFile(usernameMapFile, map);
+  }
+}
+
+function findUsernameByUserId(userId: string): string {
+  if (!userId || userId.startsWith('guest_')) return '';
+  const map = getUsernameMap();
+  for (const [uname, uid] of Object.entries(map)) {
+    if (uid === userId) return normalizeTgUsername(uname);
+  }
+  return '';
+}
+
+function getUserChats(): Record<string, number | string> {
+  return readJsonFile<Record<string, number | string>>(userChatsFile, {});
+}
+
+function saveUserChatId(username: string, chatId: number | string) {
+  const norm = normalizeTgUsername(username);
+  if (!norm || (chatId === undefined || chatId === null)) return;
+  const chats = getUserChats();
+  if (chats[norm] !== chatId) {
+    chats[norm] = chatId;
+    writeJsonFile(userChatsFile, chats);
+  }
+}
+
+interface PendingGrantItem {
+  id: string;
+  coins: number;
+  units: string[];
+  createdAt: number;
+}
+
+interface PendingGrantRecord {
+  coins: number;
+  units: string[];
+  items?: PendingGrantItem[];
+  updatedAt: number;
+}
+
+function makeGrantId(): string {
+  return `g_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
+}
+
+function normalizeGrantItems(entry: PendingGrantRecord | undefined): PendingGrantItem[] {
+  if (!entry) return [];
+  if (Array.isArray(entry.items) && entry.items.length > 0) {
+    const clean: PendingGrantItem[] = [];
+    for (const rawItem of entry.items) {
+      if (!rawItem || typeof rawItem !== 'object') continue;
+      const id =
+        typeof rawItem.id === 'string' && /^[a-zA-Z0-9_-]{3,48}$/.test(rawItem.id)
+          ? rawItem.id
+          : `g_${Math.max(1, Math.floor(rawItem.createdAt || entry.updatedAt || 1)).toString(36)}`;
+      const coins =
+        typeof rawItem.coins === 'number' && isFinite(rawItem.coins)
+          ? Math.min(100_000_000, Math.max(0, Math.floor(rawItem.coins)))
+          : 0;
+      const units = Array.isArray(rawItem.units)
+        ? Array.from(new Set(rawItem.units.filter((u) => typeof u === 'string' && Boolean(UNIT_DISPLAY_NAMES[u]))))
+        : [];
+      if (coins > 0 || units.length > 0) {
+        clean.push({ id, coins, units, createdAt: typeof rawItem.createdAt === 'number' ? rawItem.createdAt : entry.updatedAt || Date.now() });
+      }
+    }
+    return clean;
+  }
+  const legacyCoins =
+    typeof entry.coins === 'number' && isFinite(entry.coins)
+      ? Math.min(100_000_000, Math.max(0, Math.floor(entry.coins)))
+      : 0;
+  const legacyUnits = Array.isArray(entry.units)
+    ? Array.from(new Set(entry.units.filter((u) => typeof u === 'string' && Boolean(UNIT_DISPLAY_NAMES[u]))))
+    : [];
+  if (legacyCoins > 0 || legacyUnits.length > 0) {
+    const stamp = Math.max(1, Math.floor(entry.updatedAt || 1));
+    return [
+      {
+        id: `g_${stamp.toString(36)}`,
+        coins: legacyCoins,
+        units: legacyUnits,
+        createdAt: entry.updatedAt || Date.now(),
+      },
+    ];
+  }
+  return [];
+}
+
+function summarizeGrantItems(items: PendingGrantItem[]): { coins: number; units: string[] } {
+  let coins = 0;
+  const unitSet = new Set<string>();
+  for (const item of items) {
+    coins = Math.min(100_000_000, coins + Math.max(0, Math.floor(item.coins)));
+    for (const u of item.units) {
+      if (UNIT_DISPLAY_NAMES[u]) unitSet.add(u);
+    }
+  }
+  return { coins, units: Array.from(unitSet) };
+}
+
+function encodeGrantToken(username: string, items: PendingGrantItem[]): string {
+  const norm = normalizeTgUsername(username);
+  const safeItems = items.slice(-20);
+  if (safeItems.length === 0) return '';
+  const payload =
+    safeItems.length === 1
+      ? {
+          v: 1,
+          id: safeItems[0].id,
+          ...(norm ? { u: norm } : {}),
+          c: safeItems[0].coins,
+          h: safeItems[0].units,
+        }
+      : {
+          v: 2,
+          ...(norm ? { u: norm } : {}),
+          g: safeItems.map((it) => ({ id: it.id, c: it.coins, h: it.units })),
+        };
+  const b64url = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  return `GIFT1-${b64url}`;
+}
+
+function buildAppUrlWithGrant(token?: string): string {
+  try {
+    const parsed = new URL(APP_URL);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return GITHUB_APP_URL;
+    }
+    if (token) {
+      parsed.searchParams.set('grant', token);
+    }
+    return parsed.toString();
+  } catch {
+    return GITHUB_APP_URL;
+  }
+}
+
+function getPendingGrants(): Record<string, PendingGrantRecord> {
+  return readJsonFile<Record<string, PendingGrantRecord>>(pendingGrantsFile, {});
+}
+
+function getPendingGrantItemsForUser(username: string): PendingGrantItem[] {
+  const norm = normalizeTgUsername(username);
+  if (!norm) return [];
+  const grants = getPendingGrants();
+  return normalizeGrantItems(grants[norm]);
+}
+
+function queuePendingGrant(
+  username: string,
+  coins: number,
+  unitIds: string[]
+): { item: PendingGrantItem; record: PendingGrantRecord; allItems: PendingGrantItem[] } {
+  const norm = normalizeTgUsername(username);
+  const grants = getPendingGrants();
+  const existingItems = normalizeGrantItems(grants[norm]);
+  const newItem: PendingGrantItem = {
+    id: makeGrantId(),
+    coins: Math.min(100_000_000, Math.max(0, Math.floor(coins))),
+    units: Array.from(new Set(unitIds.filter((u) => Boolean(UNIT_DISPLAY_NAMES[u])))),
+    createdAt: Date.now(),
+  };
+  const allItems = [...existingItems, newItem].slice(-25);
+  const summary = summarizeGrantItems(allItems);
+  const next: PendingGrantRecord = {
+    coins: summary.coins,
+    units: summary.units,
+    items: allItems,
+    updatedAt: Date.now(),
+  };
+  grants[norm] = next;
+  writeJsonFile(pendingGrantsFile, grants);
+  return { item: newItem, record: next, allItems };
+}
+
+function pruneClaimedGrants(username: string, claimedIds: string[]): void {
+  const norm = normalizeTgUsername(username);
+  if (!norm || claimedIds.length === 0) return;
+  const grants = getPendingGrants();
+  const existing = grants[norm];
+  if (!existing) return;
+  const items = normalizeGrantItems(existing);
+  const claimedSet = new Set(claimedIds);
+  const remaining = items.filter((it) => !claimedSet.has(it.id));
+  if (remaining.length === items.length) return;
+  if (remaining.length === 0) {
+    delete grants[norm];
+  } else {
+    const summary = summarizeGrantItems(remaining);
+    grants[norm] = {
+      coins: summary.coins,
+      units: summary.units,
+      items: remaining,
+      updatedAt: existing.updatedAt || Date.now(),
+    };
+  }
+  writeJsonFile(pendingGrantsFile, grants);
+}
+
+function claimPendingGrant(
+  username: string,
+  alreadyClaimedIds: Set<string> = new Set()
+): { coins: number; units: string[]; ids: string[] } | null {
+  const norm = normalizeTgUsername(username);
+  if (!norm) return null;
+  const grants = getPendingGrants();
+  const entry = grants[norm];
+  const allItems = normalizeGrantItems(entry);
+  if (allItems.length === 0) return null;
+  delete grants[norm];
+  writeJsonFile(pendingGrantsFile, grants);
+
+  const unclaimed = allItems.filter((it) => !alreadyClaimedIds.has(it.id));
+  if (unclaimed.length === 0) return null;
+  const summary = summarizeGrantItems(unclaimed);
+  if (summary.coins <= 0 && summary.units.length === 0) return null;
+  return {
+    coins: summary.coins,
+    units: summary.units,
+    ids: unclaimed.map((it) => it.id),
+  };
+}
+
+function formatGrantParts(coins: number, unitIds: string[]): string[] {
+  const parts: string[] = [];
+  if (coins > 0) {
+    parts.push(`🪙 Монеты: +${coins}`);
+  }
+  if (unitIds.length > 0) {
+    parts.push(`🤖 Юниты: ${unitIds.map((id) => UNIT_DISPLAY_NAMES[id] || id).join(', ')}`);
+  }
+  return parts;
+}
+
+function getAdminChatId(): number | string | null {
+  const state = readJsonFile<{ chatId?: number | string }>(adminStateFile, {});
+  return state.chatId !== undefined && state.chatId !== null ? state.chatId : null;
+}
+
+function saveAdminChatId(chatId: number | string) {
+  const existing = getAdminChatId();
+  if (existing !== chatId) {
+    writeJsonFile(adminStateFile, { chatId, updatedAt: Date.now() });
+  }
+}
+
+interface BasePlayerEntry {
+  key: string;
+  title: string;
+  subline?: string;
+  coins: number;
+  unitNames: string[];
+  tvmanDamage: number;
+  tvmanAchievementUnlocked: boolean;
+  pendingCoins: number;
+  pendingUnits: string[];
+  updatedAt: number;
+}
+
+function buildBaseReportPage(
+  requestedPage: number,
+  isAuto: boolean
+): { text: string; replyMarkup?: { inline_keyboard: Array<Array<{ text: string; callback_data: string }>> } } {
+  const profiles = getProfilesData();
+  const coinsData = getCoinsData();
+  const usernameMap = getUsernameMap();
+  const pendingGrants = getPendingGrants();
+
+  const reverseUserMap: Record<string, string> = {};
+  for (const [uname, uid] of Object.entries(usernameMap)) {
+    if (uid && !reverseUserMap[uid]) {
+      reverseUserMap[uid] = uname;
+    }
+  }
+
+  const allUserIds = new Set<string>([...Object.keys(profiles), ...Object.keys(coinsData)]);
+  const entries: BasePlayerEntry[] = [];
+  const seenUsernames = new Set<string>();
+
+  for (const userId of allUserIds) {
+    const p = profiles[userId] || {};
+    const uname = normalizeTgUsername(p.username || reverseUserMap[userId] || '');
+    if (uname) seenUsernames.add(uname);
+
+    const coins = typeof p.coins === 'number' ? p.coins : (coinsData[userId] || 0);
+    const unlockedObj: Record<string, boolean> = {
+      videotaper: true,
+      brute: true,
+      ...(p.unlockedChars || {}),
+    };
+    const unitNames = Object.keys(unlockedObj)
+      .filter((k) => Boolean(unlockedObj[k]))
+      .map((k) => UNIT_DISPLAY_NAMES[k] || k);
+
+    const pending = uname ? pendingGrants[uname] : undefined;
+    const customNick = typeof p.customNickname === 'string' && p.customNickname.trim() ? p.customNickname.trim() : '';
+
+    const title = uname
+      ? `@${uname}`
+      : customNick
+        ? customNick
+        : `ID ${userId}`;
+
+    const subParts: string[] = [];
+    if (uname && customNick) subParts.push(`Ник: ${customNick}`);
+    if (uname || customNick) subParts.push(`ID: ${userId}`);
+
+    entries.push({
+      key: userId,
+      title,
+      subline: subParts.length > 0 ? subParts.join(' · ') : undefined,
+      coins,
+      unitNames,
+      tvmanDamage: typeof p.tvmanDamage === 'number' ? p.tvmanDamage : 0,
+      tvmanAchievementUnlocked: Boolean(p.tvmanAchievementUnlocked),
+      pendingCoins: pending?.coins || 0,
+      pendingUnits: (pending?.units || []).map((id) => UNIT_DISPLAY_NAMES[id] || id),
+      updatedAt: typeof p.updatedAt === 'number' ? p.updatedAt : 0,
+    });
+  }
+
+  // Also include players with pending /give grants who haven't opened the game yet
+  for (const [uname, grant] of Object.entries(pendingGrants)) {
+    if (seenUsernames.has(uname)) continue;
+    if (grant.coins <= 0 && (!grant.units || grant.units.length === 0)) continue;
+    entries.push({
+      key: `pending:${uname}`,
+      title: `@${uname}`,
+      subline: 'ожидает первого входа',
+      coins: 0,
+      unitNames: [UNIT_DISPLAY_NAMES.videotaper, UNIT_DISPLAY_NAMES.brute],
+      tvmanDamage: 0,
+      tvmanAchievementUnlocked: false,
+      pendingCoins: grant.coins || 0,
+      pendingUnits: (grant.units || []).map((id) => UNIT_DISPLAY_NAMES[id] || id),
+      updatedAt: grant.updatedAt || 0,
+    });
+  }
+
+  entries.sort((a, b) => {
+    if (b.coins !== a.coins) return b.coins - a.coins;
+    if (b.unitNames.length !== a.unitNames.length) return b.unitNames.length - a.unitNames.length;
+    return b.updatedAt - a.updatedAt;
+  });
+
+  if (entries.length === 0) {
+    return {
+      text: `${isAuto ? '⏰ Автоотчёт (раз в 30 мин)' : '📊 База игроков'}\n\n📭 В базе пока нет сохранённых игроков.`,
+    };
+  }
+
+  const totalPages = Math.max(1, Math.ceil(entries.length / BASE_PAGE_SIZE));
+  const page = Math.max(0, Math.min(totalPages - 1, Math.floor(requestedPage)));
+  const startIdx = page * BASE_PAGE_SIZE;
+  const slice = entries.slice(startIdx, startIdx + BASE_PAGE_SIZE);
+
+  const lines: string[] = [
+    `${isAuto ? '⏰ Автоотчёт (раз в 30 мин)' : '📊 База игроков'}`,
+    `Всего игроков: ${entries.length} · Стр. ${page + 1}/${totalPages}`,
+    '',
+  ];
+
+  slice.forEach((entry, idx) => {
+    const num = startIdx + idx + 1;
+    lines.push(`${num}. ${entry.title}${entry.subline ? ` (${entry.subline})` : ''}`);
+    lines.push(`   🪙 Монеты: ${entry.coins}`);
+    lines.push(`   🤖 Юниты (${entry.unitNames.length}): ${entry.unitNames.join(', ')}`);
+    if (entry.tvmanAchievementUnlocked || entry.tvmanDamage > 0) {
+      lines.push(
+        `   🏆 ТВ Мастер: ${entry.tvmanAchievementUnlocked ? '✅ Получено' : `${entry.tvmanDamage}/6500 ур.`}`
+      );
+    }
+    if (entry.pendingCoins > 0 || entry.pendingUnits.length > 0) {
+      const pParts: string[] = [];
+      if (entry.pendingCoins > 0) pParts.push(`+${entry.pendingCoins}🪙`);
+      if (entry.pendingUnits.length > 0) pParts.push(entry.pendingUnits.join(', '));
+      lines.push(`   ⏳ В очереди (/give): ${pParts.join(' · ')}`);
+    }
+    lines.push('');
+  });
+
+  const text = lines.join('\n').trim().slice(0, 4000);
+
+  if (totalPages <= 1) {
+    return { text };
+  }
+
+  const navRow: Array<{ text: string; callback_data: string }> = [];
+  if (page > 0) {
+    navRow.push({ text: '⬅️ Назад', callback_data: `base_page:${page - 1}` });
+  }
+  navRow.push({ text: `📄 ${page + 1}/${totalPages}`, callback_data: 'base_noop' });
+  if (page < totalPages - 1) {
+    navRow.push({ text: 'Вперёд ➡️', callback_data: `base_page:${page + 1}` });
+  }
+
+  return {
+    text,
+    replyMarkup: {
+      inline_keyboard: [
+        navRow,
+        [{ text: '🔄 Обновить', callback_data: `base_page:${page}` }],
+      ],
+    },
+  };
+}
+
+async function sendTelegramText(
+  chatId: number | string,
+  text: string,
+  replyMarkup?: { inline_keyboard: Array<Array<{ text: string; callback_data: string }>> }
+) {
+  try {
+    const res = await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/sendMessage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(12000),
+      body: JSON.stringify({
+        chat_id: chatId,
+        text,
+        ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
+      }),
+    });
+    const data = await res.json();
+    if (!data?.ok) {
+      console.warn('[Telegram Bot] sendTelegramText skipped:', data?.error_code, data?.description || 'unknown error');
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.warn('[Telegram Bot] Failed to send text:', msg);
+  }
+}
+
+async function editTelegramMessage(
+  chatId: number | string,
+  messageId: number,
+  text: string,
+  replyMarkup?: { inline_keyboard: Array<Array<{ text: string; callback_data: string }>> }
+): Promise<boolean> {
+  try {
+    const res = await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/editMessageText`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(12000),
+      body: JSON.stringify({
+        chat_id: chatId,
+        message_id: messageId,
+        text,
+        ...(replyMarkup ? { reply_markup: replyMarkup } : { reply_markup: { inline_keyboard: [] } }),
+      }),
+    });
+    const data = await res.json();
+    if (!data?.ok) {
+      const desc = String(data?.description || '');
+      if (desc.includes('message is not modified')) {
+        return true;
+      }
+      console.warn('[Telegram Bot] editTelegramMessage skipped:', data?.error_code, desc);
+      return false;
+    }
+    return true;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.warn('[Telegram Bot] Failed to edit message:', msg);
+    return false;
+  }
+}
+
 async function sendTelegramReply(
   chatId: number | string,
   text: string,
-  isPrivateChat: boolean
-) {
-  const canUseWebApp = isPrivateChat && APP_URL.startsWith('https://');
+  isPrivateChat: boolean,
+  targetUrl: string = APP_URL,
+  primaryButtonText: string = '🎮 Играть в Skibidi Universe Battle'
+): Promise<boolean> {
+  const canUseWebApp = isPrivateChat && targetUrl.startsWith('https://');
   const buildKeyboard = (includeWebApp: boolean) => ({
     inline_keyboard: [
       ...(includeWebApp
         ? [
             [
               {
-                text: '🎮 Играть в Skibidi Universe Battle',
-                web_app: { url: APP_URL },
+                text: primaryButtonText,
+                web_app: { url: targetUrl },
               },
             ],
           ]
         : []),
       [
         {
-          text: includeWebApp ? '🌐 Открыть в браузере' : '🎮 Играть в Skibidi Universe Battle',
-          url: APP_URL,
+          text: includeWebApp ? '🌐 Открыть в браузере' : primaryButtonText,
+          url: targetUrl,
         },
       ],
     ],
@@ -71,12 +738,15 @@ async function sendTelegramReply(
     }
     if (!data?.ok) {
       console.warn('[Telegram Bot] sendMessage skipped:', data?.error_code, data?.description || 'unknown error');
+      return false;
     } else {
       console.log('[Telegram Bot] Response successfully sent to chat', chatId);
+      return true;
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     console.warn('[Telegram Bot] Failed to send message:', msg);
+    return false;
   }
 }
 
@@ -85,32 +755,256 @@ async function handleTelegramMessage(message: any) {
   const chatId = message.chat.id;
   const isPrivateChat = message.chat.type === 'private';
   const text = (message.text || '').trim();
+  const senderUsername = (message.from?.username || '').trim().toLowerCase();
 
   if (!text) return;
   console.log(`[Telegram Bot] Message from ${chatId} (${message.from?.username || 'unknown'}): "${text}"`);
 
-  if (text.startsWith('/start') || text.startsWith('/play') || text.startsWith('/game')) {
+  if (senderUsername && message.from?.id) {
+    saveUsernameMapping(senderUsername, String(message.from.id));
+  }
+  if (senderUsername && isPrivateChat) {
+    saveUserChatId(senderUsername, chatId);
+  }
+  if (senderUsername === ADMIN_TG_USERNAME && isPrivateChat) {
+    saveAdminChatId(chatId);
+  }
+
+  if (/^\/(start|play|game)(?:@\S+)?(?:\s|$)/i.test(text)) {
+    const pendingItems = senderUsername ? getPendingGrantItemsForUser(senderUsername) : [];
+    if (pendingItems.length > 0 && isPrivateChat) {
+      const summary = summarizeGrantItems(pendingItems);
+      const token = encodeGrantToken(senderUsername, pendingItems);
+      const grantUrl = buildAppUrlWithGrant(token);
+      const parts = formatGrantParts(summary.coins, summary.units);
+      await sendTelegramReply(
+        chatId,
+        `Здравствуй, это меню Skibidi Universe Battle!\n\n🎁 У тебя есть награда от @perezC4el:\n${parts.join('\n')}\n\nНажми кнопку ниже, чтобы забрать её в игре (или вставь код в Настройки → Восст. / Секретный код):\n${token}`,
+        isPrivateChat,
+        grantUrl,
+        '🎁 Забрать награду и играть'
+      );
+      return;
+    }
     await sendTelegramReply(
       chatId,
       'Здравствуй, это меню Skibidi Universe Battle, для начала игры нажми на кнопку',
       isPrivateChat
     );
+    return;
+  }
+
+  if (/^\/claim(?:@\S+)?(?:\s|$)/i.test(text)) {
+    if (!senderUsername) {
+      await sendTelegramText(chatId, '❌ У вас не установлен @username в Telegram. Задайте его в настройках Telegram.');
+      return;
+    }
+    const pendingItems = getPendingGrantItemsForUser(senderUsername);
+    if (pendingItems.length === 0) {
+      await sendTelegramReply(chatId, '📭 У вас сейчас нет ожидающих наград.', isPrivateChat);
+      return;
+    }
+    if (!isPrivateChat) {
+      await sendTelegramText(chatId, '📩 Напишите /claim боту в личные сообщения, чтобы получить персональную кнопку награды.');
+      return;
+    }
+    const summary = summarizeGrantItems(pendingItems);
+    const token = encodeGrantToken(senderUsername, pendingItems);
+    const grantUrl = buildAppUrlWithGrant(token);
+    const parts = formatGrantParts(summary.coins, summary.units);
+    await sendTelegramReply(
+      chatId,
+      `🎁 Ваша награда от @perezC4el:\n${parts.join('\n')}\n\nНажмите кнопку ниже, чтобы забрать, или введите код в игре (Настройки → Восст. / Секретный код):\n${token}`,
+      true,
+      grantUrl,
+      '🎁 Забрать награду'
+    );
+    return;
+  }
+
+  if (/^\/base(?:@\S+)?(?:\s|$)/i.test(text)) {
+    if (senderUsername !== ADMIN_TG_USERNAME) {
+      await sendTelegramText(chatId, '⛔ Команда /base доступна только администратору @perezC4el.');
+      return;
+    }
+    const report = buildBaseReportPage(0, false);
+    await sendTelegramText(chatId, report.text, report.replyMarkup);
+    return;
+  }
+
+  if (/^\/give(?:@\S+)?(?:\s|$)/i.test(text)) {
+    if (senderUsername !== ADMIN_TG_USERNAME) {
+      await sendTelegramText(chatId, '⛔ Команда /give доступна только администратору @perezC4el.');
+      return;
+    }
+
+    const match = text.match(/^\/give(?:@\S+)?(?:\s+([\s\S]*))?$/i);
+    const args = (match?.[1] || '').trim();
+    const unitsListText = Object.entries(UNIT_DISPLAY_NAMES)
+      .map(([id, name]) => `• ${id} (${name})`)
+      .join('\n');
+
+    if (!args || args.toLowerCase() === 'help') {
+      await sendTelegramText(
+        chatId,
+        `📖 Формат команды:\n/give @username <монеты> <юнит1>, <юнит2>, ...\n\nПримеры:\n/give @user 500 titan, tvman\n/give @user 1000\n/give @user 0 Upgrade Titan TV Man, Injured Upgrade Titan TV Man\n\nДоступные юниты:\n${unitsListText}`
+      );
+      return;
+    }
+
+    const userMatch = args.match(/^\(?@?([a-zA-Z0-9_]{3,32})\)?(?:\s+([\s\S]*))?$/);
+    if (!userMatch) {
+      await sendTelegramText(
+        chatId,
+        '❌ Укажите корректный @username игрока.\nПример: /give @username 500 titan, tvman'
+      );
+      return;
+    }
+
+    const targetUsername = normalizeTgUsername(userMatch[1]);
+    const rest = (userMatch[2] || '').trim();
+    if (!targetUsername || !rest) {
+      await sendTelegramText(
+        chatId,
+        '❌ Укажите количество монет и/или юнитов.\nПример: /give @username 500 titan, tvman'
+      );
+      return;
+    }
+
+    let grantCoins = 0;
+    let unitsRaw = rest;
+    const coinsMatch = rest.match(/^\(?(\d+)\)?(?:[\s,]+([\s\S]*))?$/);
+    if (coinsMatch) {
+      grantCoins = Math.min(100_000_000, Math.max(0, parseInt(coinsMatch[1], 10) || 0));
+      unitsRaw = (coinsMatch[2] || '').trim();
+    }
+
+    const rawUnitTokens: string[] = unitsRaw
+      ? unitsRaw
+          .split(',')
+          .map((s: string) => s.replace(/^[\s()]+|[\s()]+$/g, '').trim())
+          .filter(Boolean)
+      : [];
+
+    const resolvedUnits: string[] = [];
+    const unknownUnits: string[] = [];
+    for (const token of rawUnitTokens) {
+      const unitId = resolveUnitId(token);
+      if (unitId) {
+        if (!resolvedUnits.includes(unitId)) {
+          resolvedUnits.push(unitId);
+        }
+      } else {
+        unknownUnits.push(token);
+      }
+    }
+
+    if (unknownUnits.length > 0) {
+      await sendTelegramText(
+        chatId,
+        `❌ Неизвестный юнит: ${unknownUnits.join(', ')}\n\nДоступные юниты:\n${unitsListText}`
+      );
+      return;
+    }
+
+    if (grantCoins === 0 && resolvedUnits.length === 0) {
+      await sendTelegramText(
+        chatId,
+        '❌ Нужно указать хотя бы монеты (>0) или хотя бы одного юнита.'
+      );
+      return;
+    }
+
+    const { item, allItems } = queuePendingGrant(targetUsername, grantCoins, resolvedUnits);
+    const singleToken = encodeGrantToken(targetUsername, [item]);
+    const allToken = encodeGrantToken(targetUsername, allItems);
+    const parts = formatGrantParts(grantCoins, resolvedUnits);
+
+    let dmSent = false;
+    const targetChatId = getUserChats()[targetUsername];
+    if (targetChatId !== undefined && targetChatId !== null) {
+      const dmUrl = buildAppUrlWithGrant(allToken);
+      dmSent = await sendTelegramReply(
+        targetChatId,
+        `🎁 Вам выдана награда от @perezC4el!\n${parts.join('\n')}\n\nНажмите кнопку ниже, чтобы забрать в игре (или введите код в Настройки → Восст. / Секретный код):\n${singleToken}`,
+        true,
+        dmUrl,
+        '🎁 Забрать награду'
+      );
+    }
+
+    await sendTelegramText(
+      chatId,
+      `✅ Выдано игроку @${targetUsername}:\n${parts.join('\n')}\n\n${
+        dmSent
+          ? '📩 Игроку отправлена кнопка «Забрать награду» прямо в ЛС!'
+          : '⏳ Игрок получит кнопку «Забрать награду», как только напишет боту /start или /claim (либо на сервере при входе в игру).'
+      }\n\n🔑 Одноразовый код (можно переслать игроку, вводится в Настройки → Восст. или в Секретный код):\n${singleToken}`
+    );
   }
 }
 
-async function handleCallbackQuery(callbackQuery: any) {
-  if (!callbackQuery?.id) return;
+async function answerCallback(callbackQueryId: string, text?: string, showAlert: boolean = false) {
   try {
     await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/answerCallbackQuery`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       signal: AbortSignal.timeout(8000),
-      body: JSON.stringify({ callback_query_id: callbackQuery.id }),
+      body: JSON.stringify({
+        callback_query_id: callbackQueryId,
+        ...(text ? { text, show_alert: showAlert } : {}),
+      }),
     });
   } catch {
     // Ignore transient callback answer failures
   }
 }
+
+async function handleCallbackQuery(callbackQuery: any) {
+  if (!callbackQuery?.id) return;
+  const data = String(callbackQuery.data || '');
+  const senderUsername = (callbackQuery.from?.username || '').trim().toLowerCase();
+  const chatId = callbackQuery.message?.chat?.id;
+  const messageId = callbackQuery.message?.message_id;
+  const isPrivate = callbackQuery.message?.chat?.type === 'private';
+
+  if (senderUsername && callbackQuery.from?.id) {
+    saveUsernameMapping(senderUsername, String(callbackQuery.from.id));
+  }
+  if (senderUsername && isPrivate && chatId) {
+    saveUserChatId(senderUsername, chatId);
+  }
+  if (senderUsername === ADMIN_TG_USERNAME && isPrivate && chatId) {
+    saveAdminChatId(chatId);
+  }
+
+  if (data === 'base_noop') {
+    await answerCallback(callbackQuery.id);
+    return;
+  }
+
+  if (data.startsWith('base_page:')) {
+    if (senderUsername !== ADMIN_TG_USERNAME) {
+      await answerCallback(callbackQuery.id, '⛔ Доступно только @perezC4el', true);
+      return;
+    }
+    const pageNum = parseInt(data.slice('base_page:'.length), 10);
+    const safePage = isNaN(pageNum) ? 0 : pageNum;
+    const report = buildBaseReportPage(safePage, false);
+    if (chatId && typeof messageId === 'number') {
+      const edited = await editTelegramMessage(chatId, messageId, report.text, report.replyMarkup);
+      if (!edited) {
+        await sendTelegramText(chatId, report.text, report.replyMarkup);
+      }
+    }
+    await answerCallback(callbackQuery.id);
+    return;
+  }
+
+  await answerCallback(callbackQuery.id);
+}
+
+let autoReportInterval: ReturnType<typeof setInterval> | null = null;
 
 async function startTelegramPolling() {
   if (isPollingRunning) return;
@@ -119,6 +1013,19 @@ async function startTelegramPolling() {
     return;
   }
   isPollingRunning = true;
+
+  if (!autoReportInterval) {
+    autoReportInterval = setInterval(async () => {
+      try {
+        const adminChatId = getAdminChatId();
+        if (!adminChatId) return;
+        const report = buildBaseReportPage(0, true);
+        await sendTelegramText(adminChatId, report.text, report.replyMarkup);
+      } catch (err) {
+        console.warn('[Telegram Bot] Auto report error:', err);
+      }
+    }, AUTO_REPORT_INTERVAL_MS);
+  }
 
   console.log('[Telegram Bot] Initializing bot polling mode...');
 
@@ -173,7 +1080,31 @@ async function startTelegramPolling() {
 
 async function startServer() {
   const app = express();
-  app.use(express.json());
+  app.use(express.json({ limit: '100kb' }));
+
+  const allowedOrigins = new Set<string>(['https://stanislavmirosnikov8-ui.github.io']);
+  try {
+    allowedOrigins.add(new URL(APP_URL).origin);
+  } catch {}
+
+  app.use('/api', (req, res, next) => {
+    const origin = typeof req.headers.origin === 'string' ? req.headers.origin : '';
+    const host = typeof req.headers.host === 'string' ? req.headers.host : '';
+    const isSameHost =
+      Boolean(origin) &&
+      Boolean(host) &&
+      (origin === `https://${host}` || origin === `http://${host}`);
+    if (origin && (allowedOrigins.has(origin) || isSameHost)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    }
+    if (req.method === 'OPTIONS') {
+      return res.sendStatus(204);
+    }
+    next();
+  });
 
   const PORT = Number(process.env.PORT) || 3000;
 
@@ -186,50 +1117,6 @@ async function startServer() {
       appUrl: APP_URL,
     });
   });
-
-  const dataDir = path.join(__dirname, '.data');
-  const coinsFile = path.join(dataDir, 'user_coins.json');
-  const profilesFile = path.join(dataDir, 'user_profiles.json');
-
-  function getCoinsData(): Record<string, number> {
-    try {
-      if (fs.existsSync(coinsFile)) {
-        return JSON.parse(fs.readFileSync(coinsFile, 'utf-8'));
-      }
-    } catch {}
-    return {};
-  }
-
-  function saveCoinsData(data: Record<string, number>) {
-    try {
-      if (!fs.existsSync(dataDir)) {
-        fs.mkdirSync(dataDir, { recursive: true });
-      }
-      fs.writeFileSync(coinsFile, JSON.stringify(data, null, 2), 'utf-8');
-    } catch (err) {
-      console.warn('[Server] Failed to save coins data:', err);
-    }
-  }
-
-  function getProfilesData(): Record<string, any> {
-    try {
-      if (fs.existsSync(profilesFile)) {
-        return JSON.parse(fs.readFileSync(profilesFile, 'utf-8'));
-      }
-    } catch {}
-    return {};
-  }
-
-  function saveProfilesData(data: Record<string, any>) {
-    try {
-      if (!fs.existsSync(dataDir)) {
-        fs.mkdirSync(dataDir, { recursive: true });
-      }
-      fs.writeFileSync(profilesFile, JSON.stringify(data, null, 2), 'utf-8');
-    } catch (err) {
-      console.warn('[Server] Failed to save profiles data:', err);
-    }
-  }
 
   app.get('/api/coins/:userId', (req, res) => {
     const userId = String(req.params.userId || '').trim();
@@ -259,7 +1146,8 @@ async function startServer() {
 
   app.get('/api/profile/:userId', (req, res) => {
     const userId = String(req.params.userId || '').trim();
-    if (!userId) return res.status(400).json({ error: 'Missing userId' });
+    if (!userId || !isSafeUserId(userId)) return res.status(400).json({ error: 'Invalid userId' });
+
     const profiles = getProfilesData();
     const coinsData = getCoinsData();
     const profile = profiles[userId] || {
@@ -269,17 +1157,77 @@ async function startServer() {
       tvmanDamage: 0,
       juggernautKilledByTvman: false,
       tvmanAchievementUnlocked: false,
+      playtimeSeconds: 0,
+      claimedGrantIds: [],
       updatedAt: 0,
     };
+
+    const rawUsername = typeof req.query.username === 'string' ? req.query.username : '';
+    const queryUsername = normalizeTgUsername(rawUsername);
+    if (queryUsername) {
+      saveUsernameMapping(queryUsername, userId);
+    }
+    const normUsername =
+      queryUsername ||
+      normalizeTgUsername(profile.username || '') ||
+      findUsernameByUserId(userId);
+
     if (coinsData[userId] !== undefined && (profile.coins === undefined || (profile.updatedAt === 0 && profile.coins < coinsData[userId]))) {
       profile.coins = coinsData[userId];
     }
-    res.json(profile);
+    if (typeof profile.playtimeSeconds === 'number' && profile.playtimeSeconds >= 3600) {
+      profile.unlockedChars = {
+        videotaper: true,
+        brute: true,
+        ...(profile.unlockedChars || {}),
+        clockman: true,
+      };
+    }
+
+    const existingClaimed = new Set<string>(sanitizeGrantIds(profile.claimedGrantIds));
+    let claimedGrant: { coins: number; units: string[]; ids: string[] } | null = null;
+    if (normUsername) {
+      const grant = claimPendingGrant(normUsername, existingClaimed);
+      if (grant) {
+        claimedGrant = grant;
+        profile.coins = Math.min(1_000_000_000, Math.max(0, (profile.coins || 0) + grant.coins));
+        profile.unlockedChars = {
+          videotaper: true,
+          brute: true,
+          ...(profile.unlockedChars || {}),
+        };
+        for (const unitId of grant.units) {
+          if (UNIT_DISPLAY_NAMES[unitId]) {
+            profile.unlockedChars[unitId] = true;
+          }
+        }
+        profile.claimedGrantIds = sanitizeGrantIds([...existingClaimed, ...grant.ids]);
+        profile.username = normUsername;
+        profile.updatedAt = Date.now();
+        profiles[userId] = profile;
+        saveProfilesData(profiles);
+
+        coinsData[userId] = profile.coins;
+        saveCoinsData(coinsData);
+      }
+    }
+
+    res.json({
+      ...profile,
+      ...(claimedGrant ? { claimedGrant } : {}),
+    });
   });
 
   app.post('/api/profile/:userId', (req, res) => {
     const userId = String(req.params.userId || '').trim();
-    if (!userId) return res.status(400).json({ error: 'Missing userId' });
+    if (!userId || !isSafeUserId(userId)) return res.status(400).json({ error: 'Invalid userId' });
+
+    const incoming = req.body && typeof req.body === 'object' ? req.body : {};
+    const normUsername = normalizeTgUsername(incoming.username || '');
+    if (normUsername) {
+      saveUsernameMapping(normUsername, userId);
+    }
+
     const profiles = getProfilesData();
     const existing = profiles[userId] || {
       userId,
@@ -288,25 +1236,40 @@ async function startServer() {
       tvmanDamage: 0,
       juggernautKilledByTvman: false,
       tvmanAchievementUnlocked: false,
+      playtimeSeconds: 0,
+      claimedGrantIds: [],
       updatedAt: 0,
     };
 
-    const incoming = req.body || {};
-    const incomingUpdatedAt = typeof incoming.updatedAt === 'number' ? incoming.updatedAt : Date.now();
-    const existingUpdatedAt = typeof existing.updatedAt === 'number' ? existing.updatedAt : 0;
+    const incomingUpdatedAt = typeof incoming.updatedAt === 'number' && isFinite(incoming.updatedAt) ? incoming.updatedAt : Date.now();
+    const existingUpdatedAt = typeof existing.updatedAt === 'number' && isFinite(existing.updatedAt) ? existing.updatedAt : 0;
     const allowOverwriteCoins = Boolean(incoming.forceSync) || incomingUpdatedAt >= existingUpdatedAt;
 
-    const nextCoins =
+    const boundedIncomingCoins =
       typeof incoming.coins === 'number' && isFinite(incoming.coins) && incoming.coins >= 0
+        ? Math.min(1_000_000_000, Math.floor(incoming.coins))
+        : null;
+
+    const nextCoins =
+      boundedIncomingCoins !== null
         ? allowOverwriteCoins
-          ? Math.floor(incoming.coins)
-          : Math.max(existing.coins || 0, Math.floor(incoming.coins))
+          ? boundedIncomingCoins
+          : Math.max(existing.coins || 0, boundedIncomingCoins)
         : existing.coins || 0;
 
     const nextTvmanDamage = Math.max(
       existing.tvmanDamage || 0,
-      typeof incoming.tvmanDamage === 'number' && isFinite(incoming.tvmanDamage) ? Math.floor(incoming.tvmanDamage) : 0
+      typeof incoming.tvmanDamage === 'number' && isFinite(incoming.tvmanDamage) && incoming.tvmanDamage >= 0
+        ? Math.min(1_000_000_000, Math.floor(incoming.tvmanDamage))
+        : 0
     );
+    const incomingPlaytime =
+      typeof incoming.playtimeSeconds === 'number' &&
+      isFinite(incoming.playtimeSeconds) &&
+      incoming.playtimeSeconds >= 0
+        ? Math.min(1_000_000_000, Math.floor(incoming.playtimeSeconds))
+        : 0;
+    const nextPlaytimeSeconds = Math.max(existing.playtimeSeconds || 0, incomingPlaytime);
     const nextJuggKilled = Boolean(existing.juggernautKilledByTvman || incoming.juggernautKilledByTvman);
     const nextTvAchievement = Boolean(
       existing.tvmanAchievementUnlocked ||
@@ -314,16 +1277,43 @@ async function startServer() {
       (nextTvmanDamage >= 6500 && nextJuggKilled)
     );
 
+    const mergedUnlocked: Record<string, boolean> = {
+      videotaper: true,
+      brute: true,
+    };
+    if (existing.unlockedChars && typeof existing.unlockedChars === 'object') {
+      for (const [k, v] of Object.entries(existing.unlockedChars)) {
+        if (v && UNIT_DISPLAY_NAMES[k]) mergedUnlocked[k] = true;
+      }
+    }
+    if (incoming.unlockedChars && typeof incoming.unlockedChars === 'object') {
+      for (const [k, v] of Object.entries(incoming.unlockedChars)) {
+        if (v && UNIT_DISPLAY_NAMES[k]) mergedUnlocked[k] = true;
+      }
+    }
+    if (nextPlaytimeSeconds >= 3600) {
+      mergedUnlocked.clockman = true;
+    }
+
+    const mergedClaimedIds = sanitizeGrantIds([
+      ...(Array.isArray(existing.claimedGrantIds) ? existing.claimedGrantIds : []),
+      ...(Array.isArray(incoming.claimedGrantIds) ? incoming.claimedGrantIds : []),
+    ]);
+
+    const resolvedUsername =
+      normUsername ||
+      normalizeTgUsername(existing.username || '') ||
+      findUsernameByUserId(userId);
+    if (resolvedUsername && mergedClaimedIds.length > 0) {
+      pruneClaimedGrants(resolvedUsername, mergedClaimedIds);
+    }
+
     const merged = {
       ...existing,
       userId,
+      ...(resolvedUsername ? { username: resolvedUsername } : {}),
       coins: nextCoins,
-      unlockedChars: {
-        videotaper: true,
-        brute: true,
-        ...(existing.unlockedChars || {}),
-        ...(incoming.unlockedChars || {}),
-      },
+      unlockedChars: mergedUnlocked,
       customNickname:
         typeof incoming.customNickname === 'string' && incoming.customNickname.trim()
           ? incoming.customNickname.trim().slice(0, 20)
@@ -331,6 +1321,8 @@ async function startServer() {
       tvmanDamage: nextTvmanDamage,
       juggernautKilledByTvman: nextJuggKilled,
       tvmanAchievementUnlocked: nextTvAchievement,
+      playtimeSeconds: nextPlaytimeSeconds,
+      claimedGrantIds: mergedClaimedIds,
       updatedAt: Math.max(existingUpdatedAt, incomingUpdatedAt),
     };
 

@@ -17,6 +17,7 @@ import {
 } from '../types/game';
 import {
   AttackAnimKind,
+  drawClockShuriken,
   drawEnemySprite,
   drawHammerProjectile,
   drawHeroSprite,
@@ -57,6 +58,23 @@ interface Projectile {
   spinAngle?: number;
   targetKey?: 'main' | 'ally';
   uncatchableByDetainer?: boolean;
+  clockEffect?: 'freeze3' | 'charm10';
+}
+
+interface ClockShuriken {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  hp: number;
+  maxHp: number;
+  radius: number;
+  angle: number;
+  orbitAngle: number;
+  targetKey: 'main' | 'ally';
+  attached: boolean;
+  tickTimer: number;
+  swatTimer: number;
 }
 
 interface ActiveBeam {
@@ -337,6 +355,20 @@ export class ArenaEngine {
   private pPvpSlowTimer = 0;
   private pPvpSlowMult = 1;
 
+  // Titan Clock Man state
+  private clockmanSkipFar = false;
+  private pClockTimeStopTimer = 0;
+  private pClockSelfHealTimer = 0;
+  private pClockSelfHealTick = 0;
+  private eClockFreezeTimer = 0;
+  private allyClockFreezeTimer = 0;
+  private eCharmedTimer = 0;
+  private allyCharmedTimer = 0;
+  private eCharmAttackCd = 0;
+  private allyCharmAttackCd = 0;
+  private clockCharmTextCd = 0;
+  private clockShurikens: ClockShuriken[] = [];
+
   // PvP Online Multiplayer state
   public isPvpMode = false;
   public pvpOpponentCharId: CharacterId = 'videotaper';
@@ -560,6 +592,10 @@ export class ArenaEngine {
     }
   }
 
+  public setClockmanSkipFar(far: boolean) {
+    this.clockmanSkipFar = far;
+  }
+
   public setKey(code: string, down: boolean) {
     if (down) this.keys.add(code);
     else this.keys.delete(code);
@@ -739,6 +775,18 @@ export class ArenaEngine {
     this.pPvpSlowTimer = 0;
     this.pPvpSlowMult = 1;
 
+    this.pClockTimeStopTimer = 0;
+    this.pClockSelfHealTimer = 0;
+    this.pClockSelfHealTick = 0;
+    this.eClockFreezeTimer = 0;
+    this.allyClockFreezeTimer = 0;
+    this.eCharmedTimer = 0;
+    this.allyCharmedTimer = 0;
+    this.eCharmAttackCd = 0;
+    this.allyCharmAttackCd = 0;
+    this.clockCharmTextCd = 0;
+    this.clockShurikens = [];
+
     this.ex = ARENA_W / 2 + 220;
     this.ey = ARENA_H / 2;
     this.evx = 0;
@@ -855,6 +903,9 @@ export class ArenaEngine {
 
     this.running = true;
     this.lastTimestamp = performance.now();
+    if (charId === 'clockman') {
+      this.sfx.clockmanSfx();
+    }
     this.emitHud();
     this.loop(this.lastTimestamp);
   }
@@ -1350,6 +1401,11 @@ export class ArenaEngine {
       if (slot === 1 && this.pTvmanSlamTimer > 0) return;
       if (slot === 6 && this.pTvmanPortalTimer > 0) return;
       if (slot === 7 && this.pTvmanAbsorbTimer > 0) return;
+    }
+
+    if (this.charId === 'clockman' && slot === 5 && this.clockShurikens.length >= 6) {
+      this.spawnFloatingText(this.px, this.py - 56, '✴️ ЛИМИТ СЮРИКЕНОВ (6/6)!', '#facc15', true);
+      return;
     }
 
     const skill = activeSkills[slot];
@@ -2153,6 +2209,253 @@ export class ArenaEngine {
         });
         this.spawnFloatingText(this.px, this.py - 60, '🚀 ДЖЕТПАК +70% (4с)', '#fb923c', true);
       }
+    } else if (this.charId === 'clockman') {
+      const hands = getHeroHandWorldPositions(
+        this.charId,
+        this.px,
+        this.py,
+        this.pRadius,
+        this.getPlayerSpriteOpts()
+      );
+      const cannonPos = hands[0] ?? core;
+      const cannonAngle = this.autoAim ? Math.atan2(nearest.y - cannonPos.y, nearest.x - cannonPos.x) : aimAngle;
+
+      if (slot === 0) {
+        // Тяжёлый удар - 100 урона [кд 2с]
+        this.sfx.punch();
+        this.pAttackKind = 'smash';
+        this.pSwing = 1;
+        this.spawnMeleeSlash(aimAngle, 165, '#facc15', 100, 480, true);
+      } else if (slot === 1) {
+        // Тайм стоп - 7 секунд заморозки, серый экран, игрок наносит -50% урона [кд 47с]
+        this.sfx.clockmanTimeStop();
+        this.pClockTimeStopTimer = 7.0;
+        this.pAttackKind = 'clock_time_stop';
+        this.pCastAnim = 1;
+        this.screenShake = Math.min(18, this.screenShake + 10);
+        this.shockwaves.push({
+          x: this.px,
+          y: this.py,
+          radius: 24,
+          maxRadius: 680,
+          color: '#cbd5e1',
+          life: 0.65,
+          maxLife: 0.65,
+        });
+        this.spawnBurst(this.px, this.py, '#fde047', 22);
+        this.spawnFloatingText(this.px, this.py - 68, '⏳ ТАЙМ СТОП (7с · -50% УРОН)', '#e2e8f0', true);
+        if (this.isPvpMode) {
+          this.onPvpEvent?.({
+            kind: 'pvp_slow',
+            factor: 0,
+            duration: 7.0,
+          });
+        }
+      } else if (slot === 2) {
+        // Тайм-стоп бластер - 30 урона + заморозка цели на 3 секунды [кд 10с]
+        this.sfx.clockmanSfx();
+        this.pAttackKind = 'clock_yellow_blaster';
+        this.pCastAnim = 1;
+        this.pushPlayerProjectile({
+          fromPlayer: true,
+          x: cannonPos.x + Math.cos(cannonAngle) * 14,
+          y: cannonPos.y + Math.sin(cannonAngle) * 14,
+          vx: Math.cos(cannonAngle) * 820,
+          vy: Math.sin(cannonAngle) * 820,
+          radius: 17,
+          damage: 30,
+          knockback: 180,
+          color: '#facc15',
+          coreColor: '#fef9c3',
+          life: 2.3,
+          splashRadius: 65,
+          kind: 'orb',
+          uncatchableByDetainer: true,
+          clockEffect: 'freeze3',
+        });
+        this.spawnBurst(cannonPos.x, cannonPos.y, '#fde047', 10);
+      } else if (slot === 3) {
+        // Красный бластер - 60 урона [кд 4с]
+        this.sfx.clockmanSfx();
+        this.pAttackKind = 'clock_red_blaster';
+        this.pCastAnim = 1;
+        this.pushPlayerProjectile({
+          fromPlayer: true,
+          x: cannonPos.x + Math.cos(cannonAngle) * 14,
+          y: cannonPos.y + Math.sin(cannonAngle) * 14,
+          vx: Math.cos(cannonAngle) * 860,
+          vy: Math.sin(cannonAngle) * 860,
+          radius: 18,
+          damage: 60,
+          knockback: 320,
+          color: '#ef4444',
+          coreColor: '#fee2e2',
+          life: 2.3,
+          splashRadius: 78,
+          kind: 'orb',
+        });
+        this.spawnBurst(cannonPos.x, cannonPos.y, '#f87171', 10);
+      } else if (slot === 4) {
+        // Зелёный бластер - враг становится союзником на 10с (нельзя бить, бьёт своих союзников) [кд 30с]
+        this.sfx.clockmanSfx();
+        this.pAttackKind = 'clock_green_blaster';
+        this.pCastAnim = 1;
+        this.pushPlayerProjectile({
+          fromPlayer: true,
+          x: cannonPos.x + Math.cos(cannonAngle) * 14,
+          y: cannonPos.y + Math.sin(cannonAngle) * 14,
+          vx: Math.cos(cannonAngle) * 800,
+          vy: Math.sin(cannonAngle) * 800,
+          radius: 17,
+          damage: 0,
+          knockback: 100,
+          color: '#22c55e',
+          coreColor: '#dcfce7',
+          life: 2.4,
+          splashRadius: 72,
+          kind: 'orb',
+          uncatchableByDetainer: true,
+          clockEffect: 'charm10',
+        });
+        this.spawnBurst(cannonPos.x, cannonPos.y, '#4ade80', 10);
+      } else if (slot === 5) {
+        // Сюрекены - 3 штуки (по 35 HP, 7/s каждый, лимит 6 на карте) [кд 45с]
+        const availableSlots = Math.max(0, 6 - this.clockShurikens.length);
+        const toSpawn = Math.min(3, availableSlots);
+        this.sfx.dash();
+        this.pAttackKind = 'clock_shurikens';
+        this.pCastAnim = 0.85;
+        const targets = this.getLivingTargets();
+        const preferred =
+          targets.find((t) => !(t.key === 'main' ? this.eCharmedTimer > 0 : this.allyCharmedTimer > 0)) ??
+          nearest;
+        for (let i = 0; i < toSpawn; i++) {
+          const spread = (i - (toSpawn - 1) / 2) * 0.42;
+          const launchAng = aimAngle + spread;
+          this.clockShurikens.push({
+            x: this.px + Math.cos(launchAng) * 38,
+            y: this.py + Math.sin(launchAng) * 38,
+            vx: Math.cos(launchAng) * 620,
+            vy: Math.sin(launchAng) * 620,
+            hp: 35,
+            maxHp: 35,
+            radius: 16,
+            angle: launchAng,
+            orbitAngle: (i / Math.max(1, toSpawn)) * Math.PI * 2,
+            targetKey: preferred.key,
+            attached: false,
+            tickTimer: 0.25,
+            swatTimer: 0.9 + i * 0.25,
+          });
+        }
+        this.spawnBurst(this.px, this.py, '#f59e0b', 14);
+        this.spawnFloatingText(
+          this.px,
+          this.py - 60,
+          `✴️ СЮРИКЕНЫ (${this.clockShurikens.length}/6)!`,
+          '#fbbf24',
+          true
+        );
+      } else if (slot === 6) {
+        // Тайм скип - телепорт к мышке или ближней/дальней точке от врага при авто-наводке [кд 4с]
+        this.sfx.clockmanSfx();
+        this.pAttackKind = 'clock_time_skip';
+        this.pCastAnim = 0.9;
+        const pad = this.pRadius + 24;
+        const oldX = this.px;
+        const oldY = this.py;
+
+        this.afterimages.push({
+          kind: 'hero',
+          x: oldX,
+          y: oldY,
+          angle: this.pAngle,
+          life: 0.4,
+          maxLife: 0.4,
+        });
+        this.shockwaves.push({
+          x: oldX,
+          y: oldY,
+          radius: 16,
+          maxRadius: 120,
+          color: '#facc15',
+          life: 0.3,
+          maxLife: 0.3,
+        });
+        this.spawnBurst(oldX, oldY, '#fde047', 12);
+
+        let destX = oldX;
+        let destY = oldY;
+        if (!this.autoAim && this.mouseArena.active) {
+          destX = this.mouseArena.x;
+          destY = this.mouseArena.y;
+        } else {
+          const dx = this.px - nearest.x;
+          const dy = this.py - nearest.y;
+          const dist = Math.hypot(dx, dy);
+          const angFromEnemy = dist > 8 ? Math.atan2(dy, dx) : this.pAngle + Math.PI;
+          if (this.clockmanSkipFar) {
+            const desiredDist = 660;
+            const candidates = [
+              angFromEnemy,
+              angFromEnemy + Math.PI,
+              angFromEnemy + Math.PI * 0.5,
+              angFromEnemy - Math.PI * 0.5,
+            ];
+            let bestScore = -Infinity;
+            for (const candAng of candidates) {
+              const cx = Math.max(pad, Math.min(ARENA_W - pad, nearest.x + Math.cos(candAng) * desiredDist));
+              const cy = Math.max(pad, Math.min(ARENA_H - pad, nearest.y + Math.sin(candAng) * desiredDist));
+              const d = Math.hypot(cx - nearest.x, cy - nearest.y);
+              if (d > bestScore) {
+                bestScore = d;
+                destX = cx;
+                destY = cy;
+              }
+            }
+          } else {
+            const nearDist = nearest.radius + this.pRadius + 36;
+            destX = nearest.x + Math.cos(angFromEnemy) * nearDist;
+            destY = nearest.y + Math.sin(angFromEnemy) * nearDist;
+          }
+        }
+
+        this.px = Math.max(pad, Math.min(ARENA_W - pad, destX));
+        this.py = Math.max(pad, Math.min(ARENA_H - pad, destY));
+        this.pvx = 0;
+        this.pvy = 0;
+        this.pDashTimer = 0;
+        this.pAngle = Math.atan2(nearest.y - this.py, nearest.x - this.px);
+
+        this.shockwaves.push({
+          x: this.px,
+          y: this.py,
+          radius: 14,
+          maxRadius: 135,
+          color: '#fde047',
+          life: 0.34,
+          maxLife: 0.34,
+        });
+        this.spawnBurst(this.px, this.py, '#facc15', 14);
+        this.spawnFloatingText(this.px, this.py - 56, '⏩ ТАЙМ СКИП!', '#fde047', true);
+      } else if (slot === 7) {
+        // Само хилл - по 10/0.1с в течение 1с (100 HP) [кд 8с]
+        this.sfx.shield();
+        this.pAttackKind = 'clock_self_heal';
+        this.pCastAnim = 1;
+        this.pClockSelfHealTimer = 1.0;
+        this.pClockSelfHealTick = 0;
+        this.shockwaves.push({
+          x: this.px,
+          y: this.py,
+          radius: 20,
+          maxRadius: 130,
+          color: '#facc15',
+          life: 0.4,
+          maxLife: 0.4,
+        });
+        this.spawnFloatingText(this.px, this.py - 58, '⏱️ САМОХИЛ (+10/0.1с)', '#fde047', true);
+      }
     } else {
       // Upgrade Titan Camera Man (Normal Mode vs Battle Mode)
       if (!this.pTitanBattleMode) {
@@ -2444,6 +2747,8 @@ export class ArenaEngine {
         this.charId === 'injured_tvman' && this.pInjuredHeldOrb
           ? { color: this.pInjuredHeldOrb.color, coreColor: this.pInjuredHeldOrb.coreColor }
           : null,
+      clockTimeStopActive: this.charId === 'clockman' && this.pClockTimeStopTimer > 0,
+      clockSelfHealActive: this.charId === 'clockman' && this.pClockSelfHealTimer > 0,
     };
   }
 
@@ -3140,10 +3445,26 @@ export class ArenaEngine {
     kbx: number,
     kby: number,
     color: string,
-    isLaser = false
+    isLaser = false,
+    options?: { bypassTimeStop?: boolean; bypassCharm?: boolean }
   ) {
     if (!this.running) return;
     if (!this.isPvpMode && this.enemyId === 'astroufo' && this.eAstroPhase === 'cutscene') return;
+
+    const isCharmed = targetKey === 'ally' ? this.allyCharmedTimer > 0 : this.eCharmedTimer > 0;
+    if (isCharmed && !options?.bypassCharm) {
+      if (this.clockCharmTextCd <= 0) {
+        this.clockCharmTextCd = 0.45;
+        const tx = targetKey === 'ally' ? this.allyEx : this.ex;
+        const ty = targetKey === 'ally' ? this.allyEy : this.ey;
+        this.spawnFloatingText(tx, ty - 58, '💚 СОЮЗНИК (НЕУЯЗВИМ)', '#4ade80');
+      }
+      return;
+    }
+
+    if (this.charId === 'clockman' && this.pClockTimeStopTimer > 0 && !options?.bypassTimeStop) {
+      amount *= 0.5;
+    }
 
     if (this.isPvpMode && targetKey === 'main') {
       if (this.eHp <= 0) return;
@@ -3532,6 +3853,12 @@ export class ArenaEngine {
     this.pTvmanScreenFreezeAllyTimer = Math.max(0, this.pTvmanScreenFreezeAllyTimer - dt);
     this.pTvmanScreenSlowMainTimer = Math.max(0, this.pTvmanScreenSlowMainTimer - dt);
     this.pTvmanScreenSlowAllyTimer = Math.max(0, this.pTvmanScreenSlowAllyTimer - dt);
+    this.pClockTimeStopTimer = Math.max(0, this.pClockTimeStopTimer - dt);
+    this.eClockFreezeTimer = Math.max(0, this.eClockFreezeTimer - dt);
+    this.allyClockFreezeTimer = Math.max(0, this.allyClockFreezeTimer - dt);
+    this.eCharmedTimer = Math.max(0, this.eCharmedTimer - dt);
+    this.allyCharmedTimer = Math.max(0, this.allyCharmedTimer - dt);
+    this.clockCharmTextCd = Math.max(0, this.clockCharmTextCd - dt);
 
     if (!inCutscene) {
       if (this.pTvmanFireMainTimer > 0 || this.pTvmanFireAllyTimer > 0) {
@@ -3719,6 +4046,38 @@ export class ArenaEngine {
       currentSpeed *= this.pPvpSlowMult;
       if (this.pPvpSlowTimer <= 0) {
         this.pPvpSlowMult = 1;
+      }
+    }
+    if (this.pClockSelfHealTimer > 0) {
+      this.pClockSelfHealTimer = Math.max(0, this.pClockSelfHealTimer - dt);
+      this.pClockSelfHealTick -= dt;
+      if (Math.random() < 0.65) {
+        const ang = Math.random() * Math.PI * 2;
+        const r = this.pRadius * 0.9 + Math.random() * 20;
+        this.addParticle({
+          x: this.px + Math.cos(ang) * r,
+          y: this.py + Math.sin(ang) * r,
+          vx: (Math.random() - 0.5) * 30,
+          vy: -45 - Math.random() * 40,
+          size: 4.5,
+          color: Math.random() > 0.35 ? '#fde047' : '#f59e0b',
+          life: 0.32,
+          maxLife: 0.32,
+        });
+      }
+      while (this.pClockSelfHealTick <= 0 && (this.pClockSelfHealTimer > 0 || this.pClockSelfHealTick > -0.05)) {
+        this.pClockSelfHealTick += 0.1;
+        const gained = Math.min(10, Math.max(0, this.pMaxHp - this.pHp));
+        this.pHp = Math.min(this.pMaxHp, this.pHp + 10);
+        if (gained > 0) {
+          this.spawnFloatingText(
+            this.px + (Math.random() - 0.5) * 26,
+            this.py - this.pRadius - 14,
+            `+${Math.round(gained)}`,
+            '#fde047'
+          );
+        }
+        if (this.pClockSelfHealTimer <= 0) break;
       }
     }
     if (this.pTitanRushTimer > 0) {
@@ -4643,7 +5002,7 @@ export class ArenaEngine {
       }
     }
 
-    if (this.pTvmanCoreLaserTimer > 0 || this.pTvmanScreenFreezeMainTimer > 0) {
+    if (this.pTvmanCoreLaserTimer > 0 || this.pTvmanScreenFreezeMainTimer > 0 || this.pClockTimeStopTimer > 0 || this.eClockFreezeTimer > 0) {
       if (Math.random() < 0.35) {
         this.addParticle({
           x: this.ex + (Math.random() - 0.5) * this.eRadius * 1.5,
@@ -4651,12 +5010,92 @@ export class ArenaEngine {
           vx: (Math.random() - 0.5) * 35,
           vy: (Math.random() - 0.5) * 35,
           size: 5,
-          color: this.pTvmanCoreLaserTimer > 0 ? '#a855f7' : this.pTvmanActiveScreenMode === 'red' ? '#ef4444' : '#ffffff',
+          color:
+            this.pClockTimeStopTimer > 0 || this.eClockFreezeTimer > 0
+              ? '#facc15'
+              : this.pTvmanCoreLaserTimer > 0
+                ? '#a855f7'
+                : this.pTvmanActiveScreenMode === 'red'
+                  ? '#ef4444'
+                  : '#ffffff',
           life: 0.2,
           maxLife: 0.2,
         });
       }
       dt = 0;
+    }
+
+    // Charmed enemy (Green Blaster 10s ally): attacks opposing non-charmed enemy, never damages player
+    if (this.eCharmedTimer > 0 && dt > 0) {
+      this.eCharmAttackCd = Math.max(0, this.eCharmAttackCd - dt);
+      const boss = ENEMIES[this.enemyId];
+      if (this.allyActive && this.allyHp > 0 && this.allyCharmedTimer <= 0) {
+        const dxAlly = this.allyEx - this.ex;
+        const dyAlly = this.allyEy - this.ey;
+        const distAlly = Math.max(1, Math.hypot(dxAlly, dyAlly));
+        const angToAlly = Math.atan2(dyAlly, dxAlly);
+        this.eAngle = angToAlly;
+        if (distAlly > this.eRadius + this.allyRadius + 28) {
+          this.ex += (Math.cos(angToAlly) * boss.speed * 1.1 + this.evx) * dt;
+          this.ey += (Math.sin(angToAlly) * boss.speed * 1.1 + this.evy) * dt;
+        }
+        if (this.eCharmAttackCd <= 0) {
+          if (distAlly <= this.eRadius + this.allyRadius + 65) {
+            this.eCharmAttackCd = 0.85;
+            this.eCastAnim = 0.8;
+            this.sfx.punch();
+            this.slashes.push({
+              x: this.ex + Math.cos(angToAlly) * 36,
+              y: this.ey + Math.sin(angToAlly) * 36,
+              angle: angToAlly,
+              radius: 90,
+              color: '#4ade80',
+              isSmash: false,
+              life: 0.2,
+              maxLife: 0.2,
+            });
+            this.damageTarget(
+              'ally',
+              36,
+              Math.cos(angToAlly) * 280,
+              Math.sin(angToAlly) * 280,
+              '#4ade80',
+              false,
+              { bypassTimeStop: true, bypassCharm: true }
+            );
+          } else {
+            this.eCharmAttackCd = 1.05;
+            this.eCastAnim = 0.7;
+            this.sfx.orb();
+            this.spawnBurst(this.ex + Math.cos(angToAlly) * 20, this.ey + Math.sin(angToAlly) * 20, '#4ade80', 8);
+            this.damageTarget(
+              'ally',
+              24,
+              Math.cos(angToAlly) * 140,
+              Math.sin(angToAlly) * 140,
+              '#4ade80',
+              false,
+              { bypassTimeStop: true, bypassCharm: true }
+            );
+          }
+        }
+      } else {
+        // Orbit safely away from player without attacking player
+        const angToPlayer = Math.atan2(this.py - this.ey, this.px - this.ex);
+        this.eAngle = angToPlayer;
+        const dPlayer = Math.hypot(this.px - this.ex, this.py - this.ey);
+        if (dPlayer > 280) {
+          this.ex += (Math.cos(angToPlayer) * boss.speed * 0.55 + this.evx) * dt;
+          this.ey += (Math.sin(angToPlayer) * boss.speed * 0.55 + this.evy) * dt;
+        }
+      }
+      const damp = Math.pow(0.002, dt);
+      this.evx *= damp;
+      this.evy *= damp;
+      const bpad = this.eRadius + 24;
+      this.ex = Math.max(bpad, Math.min(ARENA_W - bpad, this.ex));
+      this.ey = Math.max(bpad, Math.min(ARENA_H - bpad, this.ey));
+      return;
     }
 
     let bossSlowMult = this.pExecSlowMainTimer > 0 ? 0.4 : 1;
@@ -5773,7 +6212,7 @@ export class ArenaEngine {
   }
 
   private updateAllyDetainer(dt: number) {
-    if (this.pTvmanCoreLaserTimer > 0 || this.pTvmanScreenFreezeAllyTimer > 0) {
+    if (this.pTvmanCoreLaserTimer > 0 || this.pTvmanScreenFreezeAllyTimer > 0 || this.pClockTimeStopTimer > 0 || this.allyClockFreezeTimer > 0) {
       if (Math.random() < 0.35) {
         this.addParticle({
           x: this.allyEx + (Math.random() - 0.5) * this.allyRadius * 1.5,
@@ -5781,12 +6220,69 @@ export class ArenaEngine {
           vx: (Math.random() - 0.5) * 35,
           vy: (Math.random() - 0.5) * 35,
           size: 5,
-          color: this.pTvmanCoreLaserTimer > 0 ? '#a855f7' : this.pTvmanActiveScreenMode === 'red' ? '#ef4444' : '#ffffff',
+          color:
+            this.pClockTimeStopTimer > 0 || this.allyClockFreezeTimer > 0
+              ? '#facc15'
+              : this.pTvmanCoreLaserTimer > 0
+                ? '#a855f7'
+                : this.pTvmanActiveScreenMode === 'red'
+                  ? '#ef4444'
+                  : '#ffffff',
           life: 0.2,
           maxLife: 0.2,
         });
       }
       dt = 0;
+    }
+
+    if (this.allyCharmedTimer > 0 && dt > 0) {
+      this.allyCharmAttackCd = Math.max(0, this.allyCharmAttackCd - dt);
+      const detSpeed = ENEMIES.detainer.speed;
+      if (this.eHp > 0 && this.eCharmedTimer <= 0) {
+        const dxMain = this.ex - this.allyEx;
+        const dyMain = this.ey - this.allyEy;
+        const distMain = Math.max(1, Math.hypot(dxMain, dyMain));
+        const angToMain = Math.atan2(dyMain, dxMain);
+        this.allyAngle = angToMain;
+        if (distMain > this.allyRadius + this.eRadius + 26) {
+          this.allyEx += (Math.cos(angToMain) * detSpeed * 1.05 + this.allyVx) * dt;
+          this.allyEy += (Math.sin(angToMain) * detSpeed * 1.05 + this.allyVy) * dt;
+        }
+        if (this.allyCharmAttackCd <= 0 && distMain <= this.allyRadius + this.eRadius + 64) {
+          this.allyCharmAttackCd = 0.85;
+          this.allyPunchAnim = 1.0;
+          this.sfx.punch();
+          this.slashes.push({
+            x: this.allyEx + Math.cos(angToMain) * 38,
+            y: this.allyEy + Math.sin(angToMain) * 38,
+            angle: angToMain,
+            radius: 92,
+            color: '#4ade80',
+            isSmash: false,
+            life: 0.2,
+            maxLife: 0.2,
+          });
+          this.damageTarget(
+            'main',
+            36,
+            Math.cos(angToMain) * 260,
+            Math.sin(angToMain) * 260,
+            '#4ade80',
+            false,
+            { bypassTimeStop: true, bypassCharm: true }
+          );
+        }
+      } else {
+        const angToPlayer = Math.atan2(this.py - this.allyEy, this.px - this.allyEx);
+        this.allyAngle = angToPlayer;
+      }
+      const damp = Math.pow(0.002, dt);
+      this.allyVx *= damp;
+      this.allyVy *= damp;
+      const apad = this.allyRadius + 24;
+      this.allyEx = Math.max(apad, Math.min(ARENA_W - apad, this.allyEx));
+      this.allyEy = Math.max(apad, Math.min(ARENA_H - apad, this.allyEy));
+      return;
     }
 
     let allySlowMult = this.pExecSlowAllyTimer > 0 ? 0.4 : 1;
@@ -6048,13 +6544,40 @@ export class ArenaEngine {
 
           if (p.kind !== 'scythe' && Math.hypot(p.x - target.x, p.y - target.y) <= p.radius + target.radius) {
             const ang = Math.atan2(p.vy, p.vx);
-            this.damageTarget(
-              target.key,
-              p.damage,
-              Math.cos(ang) * p.knockback,
-              Math.sin(ang) * p.knockback,
-              p.color
-            );
+            if (p.clockEffect === 'charm10') {
+              if (target.key === 'ally') {
+                this.allyCharmedTimer = 10.0;
+              } else {
+                this.eCharmedTimer = 10.0;
+              }
+              this.sfx.shield();
+              this.spawnBurst(target.x, target.y, '#4ade80', 18);
+              this.spawnFloatingText(target.x, target.y - target.radius - 22, '💚 СОЮЗНИК (10с)', '#4ade80', true);
+            } else {
+              this.damageTarget(
+                target.key,
+                p.damage,
+                Math.cos(ang) * p.knockback,
+                Math.sin(ang) * p.knockback,
+                p.color
+              );
+              if (p.clockEffect === 'freeze3') {
+                if (target.key === 'ally') {
+                  this.allyClockFreezeTimer = 3.0;
+                } else {
+                  this.eClockFreezeTimer = 3.0;
+                }
+                this.spawnBurst(target.x, target.y, '#fde047', 16);
+                this.spawnFloatingText(target.x, target.y - target.radius - 22, '⏱️ ЗАМОРОЖЕН (3с)', '#fde047', true);
+                if (this.isPvpMode) {
+                  this.onPvpEvent?.({
+                    kind: 'pvp_slow',
+                    factor: 0,
+                    duration: 3.0,
+                  });
+                }
+              }
+            }
             if (p.kind === 'hammer') {
               this.sfx.hammerHit();
               this.sfx.explosion(0.36);
@@ -6081,6 +6604,23 @@ export class ArenaEngine {
         }
         if (hitHandled) continue;
       } else {
+        // Enemy projectile colliding with Titan Clock Man spinning shurikens (35 HP each)
+        let hitShuriken = false;
+        for (let sIdx = this.clockShurikens.length - 1; sIdx >= 0; sIdx--) {
+          const sh = this.clockShurikens[sIdx];
+          if (Math.hypot(p.x - sh.x, p.y - sh.y) <= p.radius + sh.radius + 6) {
+            sh.hp -= Math.max(8, Math.round(p.damage));
+            this.spawnBurst(sh.x, sh.y, '#fbbf24', 6);
+            if (sh.hp <= 0) {
+              this.clockShurikens.splice(sIdx, 1);
+              this.spawnFloatingText(sh.x, sh.y - 20, '✴️ СЮРИКЕН СЛОМАН!', '#f87171');
+            }
+            this.projectiles.splice(i, 1);
+            hitShuriken = true;
+            break;
+          }
+        }
+        if (hitShuriken) continue;
         if (
           p.kind === 'orb' &&
           this.charId === 'injured_tvman' &&
@@ -6309,6 +6849,86 @@ export class ArenaEngine {
       this.damagePlayer(beamPlayerDmg, beamPlayerKbx, beamPlayerKby, beamSrcX, beamSrcY);
     }
 
+    // Update Titan Clock Man spinning shurikens (35 HP each, 7/s damage inside target, destructible)
+    if (this.clockShurikens.length > 0) {
+      const targets = this.getLivingTargets();
+      for (let i = this.clockShurikens.length - 1; i >= 0; i--) {
+        const sh = this.clockShurikens[i];
+        sh.angle += dt * 18;
+        sh.orbitAngle += dt * 5.2;
+
+        // Check if active enemy beams sweep across this shuriken
+        for (const b of this.beams) {
+          if (!b.fromPlayer && this.segmentCircleHit(b.x1, b.y1, b.x2, b.y2, sh.x, sh.y, sh.radius + 8)) {
+            sh.hp -= Math.max(4, b.damagePerTick) * dt * 2.4;
+          }
+        }
+
+        let target = targets.find((t) => t.key === sh.targetKey);
+        if (!target || (target.key === 'main' ? this.eCharmedTimer > 0 : this.allyCharmedTimer > 0)) {
+          target =
+            targets.find((t) => !(t.key === 'main' ? this.eCharmedTimer > 0 : this.allyCharmedTimer > 0)) ??
+            undefined;
+          if (target) {
+            sh.targetKey = target.key;
+            sh.attached = false;
+          }
+        }
+
+        if (target) {
+          const dist = Math.hypot(target.x - sh.x, target.y - sh.y);
+          if (!sh.attached && dist <= target.radius * 0.72 + sh.radius) {
+            sh.attached = true;
+            this.sfx.hammerHit();
+            this.spawnBurst(sh.x, sh.y, '#fbbf24', 8);
+          }
+
+          if (sh.attached) {
+            sh.x = target.x + Math.cos(sh.orbitAngle) * Math.min(20, target.radius * 0.38);
+            sh.y = target.y + Math.sin(sh.orbitAngle) * Math.min(20, target.radius * 0.38);
+            sh.tickTimer -= dt;
+            if (sh.tickTimer <= 0) {
+              sh.tickTimer = 0.25; // 1.75 * 4 = 7.0 dmg/sec per shuriken
+              this.damageTarget(target.key, 1.75, 0, 0, '#fbbf24');
+            }
+            const targetFrozen =
+              this.pClockTimeStopTimer > 0 ||
+              (target.key === 'ally' ? this.allyClockFreezeTimer > 0 : this.eClockFreezeTimer > 0);
+            const targetCharmed = target.key === 'ally' ? this.allyCharmedTimer > 0 : this.eCharmedTimer > 0;
+            if (!targetFrozen && !targetCharmed) {
+              sh.swatTimer -= dt;
+              if (sh.swatTimer <= 0) {
+                sh.swatTimer = 1.25;
+                sh.hp -= 12;
+                this.spawnBurst(sh.x, sh.y, '#f87171', 5);
+              }
+            }
+          } else {
+            const desired = Math.atan2(target.y - sh.y, target.x - sh.x);
+            const spd = 680;
+            sh.vx = Math.cos(desired) * spd;
+            sh.vy = Math.sin(desired) * spd;
+            sh.x += sh.vx * dt;
+            sh.y += sh.vy * dt;
+          }
+        } else {
+          sh.x += sh.vx * dt;
+          sh.y += sh.vy * dt;
+          sh.vx *= Math.pow(0.25, dt);
+          sh.vy *= Math.pow(0.25, dt);
+        }
+
+        sh.x = Math.max(24, Math.min(ARENA_W - 24, sh.x));
+        sh.y = Math.max(24, Math.min(ARENA_H - 24, sh.y));
+
+        if (sh.hp <= 0) {
+          this.spawnBurst(sh.x, sh.y, '#facc15', 10);
+          this.spawnFloatingText(sh.x, sh.y - 20, '✴️ СЮРИКЕН СЛОМАН!', '#f87171');
+          this.clockShurikens.splice(i, 1);
+        }
+      }
+    }
+
     for (let i = this.shockwaves.length - 1; i >= 0; i--) {
       const s = this.shockwaves[i];
       s.life -= dt;
@@ -6388,6 +7008,9 @@ export class ArenaEngine {
     const shakeY = (Math.random() - 0.5) * this.screenShake * 1.5;
 
     ctx.save();
+    if (this.pClockTimeStopTimer > 0) {
+      ctx.filter = 'grayscale(100%) contrast(1.06)';
+    }
     ctx.translate(offsetX + shakeX * scale, offsetY + shakeY * scale);
     ctx.scale(scale, scale);
 
@@ -6570,6 +7193,17 @@ export class ArenaEngine {
       }
     } else if (this.eHp > 0 || (this.enemyId === 'astroufo' && this.eAstroPhase === 'cutscene')) {
       drawEnemySprite(ctx, this.enemyId, this.ex, this.ey, this.eRadius, enemyOpts);
+      if (this.eCharmedTimer > 0) {
+        ctx.save();
+        ctx.strokeStyle = '#4ade80';
+        ctx.lineWidth = 4;
+        ctx.globalAlpha = 0.72 + Math.sin(this.time * 10) * 0.2;
+        ctx.setLineDash([10, 7]);
+        ctx.beginPath();
+        ctx.arc(this.ex, this.ey, this.eRadius + 16, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
     }
 
     // Embedded knife from Upgrade Titan Speaker Man stuck in main enemy
@@ -7140,6 +7774,14 @@ export class ArenaEngine {
       ctx.globalAlpha = 1;
     }
 
+    // Titan Clock Man Spinning Shurikens (35 HP each, 7/s DPS)
+    if (this.clockShurikens.length > 0) {
+      for (const sh of this.clockShurikens) {
+        if (sh.x < cullMinX || sh.x > cullMaxX || sh.y < cullMinY || sh.y > cullMaxY) continue;
+        drawClockShuriken(ctx, sh.x, sh.y, sh.radius, sh.angle, sh.hp / sh.maxHp, this.time);
+      }
+    }
+
     // Particles (culled + batched without per-particle save/restore)
     if (this.particles.length > 0) {
       for (const pt of this.particles) {
@@ -7169,7 +7811,18 @@ export class ArenaEngine {
       ctx.restore();
     }
 
+    ctx.filter = 'none';
     ctx.restore();
+
+    if (this.pClockTimeStopTimer > 0) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.12)';
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = 'rgba(226, 232, 240, 0.35)';
+      ctx.lineWidth = 5;
+      ctx.strokeRect(4, 4, w - 8, h - 8);
+      ctx.restore();
+    }
 
     // Cinematic letterbox bars & captions during Brute Videotaper Assist cutscene
     if (this.pBruteCutsceneActive) {
@@ -7489,6 +8142,8 @@ export class ArenaEngine {
       injuredAbsorbActive: this.charId === 'injured_tvman' && this.pInjuredAbsorbActive,
       injuredHasOrb: this.charId === 'injured_tvman' && this.pInjuredHeldOrb !== null,
       bruteAssistUsed: this.charId === 'brute' && this.pBruteAssistUsed,
+      clockmanTimeStopRemaining: this.charId === 'clockman' ? this.pClockTimeStopTimer : 0,
+      clockmanShurikenCount: this.charId === 'clockman' ? this.clockShurikens.length : 0,
       cutsceneActive:
         (!this.isPvpMode && this.enemyId === 'astroufo' && this.eAstroPhase === 'cutscene') ||
         this.pBruteCutsceneActive,

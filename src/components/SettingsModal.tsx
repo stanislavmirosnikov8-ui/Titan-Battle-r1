@@ -8,6 +8,7 @@ interface SettingsModalProps {
   oldGt4Model: boolean;
   showFps: boolean;
   autoAim: boolean;
+  clockmanSkipFar: boolean;
   currentNickname: string;
   userId: string;
   isTelegram: boolean;
@@ -18,6 +19,7 @@ interface SettingsModalProps {
   onToggleOldGt4Model: () => void;
   onToggleShowFps: () => void;
   onToggleAutoAim: () => void;
+  onToggleClockmanSkipFar: () => void;
   onSaveNickname: (nickname: string) => void;
   onImportProgressCode: (code: string) => Promise<boolean>;
 }
@@ -29,6 +31,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   oldGt4Model,
   showFps,
   autoAim,
+  clockmanSkipFar,
   currentNickname,
   userId,
   isTelegram,
@@ -39,6 +42,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onToggleOldGt4Model,
   onToggleShowFps,
   onToggleAutoAim,
+  onToggleClockmanSkipFar,
   onSaveNickname,
   onImportProgressCode,
 }) => {
@@ -240,6 +244,27 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </button>
             </div>
 
+            {/* Clock Man Time Skip Auto-Aim Target Point */}
+            <div className="flex items-center justify-between bg-slate-950 border-2 border-slate-800 p-3 gap-2">
+              <div>
+                <div className="font-display text-xs text-amber-300">ТАЙМ СКИП (АВТО НАВОДКА)</div>
+                <div className="text-[11px] text-slate-400">
+                  Куда телепортируется Titan Clock Man относительно врага при авто-наводке
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={onToggleClockmanSkipFar}
+                className={`arcade-btn px-3 py-1.5 border-2 font-display text-xs shrink-0 cursor-pointer ${
+                  clockmanSkipFar
+                    ? 'bg-amber-400 border-amber-200 text-slate-950 font-bold'
+                    : 'bg-teal-400 border-teal-200 text-slate-950 font-bold'
+                }`}
+              >
+                {clockmanSkipFar ? 'ДАЛЬНЯЯ' : 'БЛИЖНЯЯ'}
+              </button>
+            </div>
+
             {/* Cloud Storage & Transfer Code */}
             <div className="bg-slate-950 border-2 border-slate-800 p-3 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
@@ -282,7 +307,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     setImportCode(e.target.value);
                     setImportStatus('idle');
                   }}
-                  placeholder="Вставить код TITAN1-..."
+                  placeholder="Код TITAN1-... или GIFT1-..."
                   className="flex-1 bg-slate-900 border border-slate-700 focus:border-teal-400 text-white text-xs px-2.5 py-1.5 outline-none clip-chamfer-sm font-mono-num"
                 />
                 <button
