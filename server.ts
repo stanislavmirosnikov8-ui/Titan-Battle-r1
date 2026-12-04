@@ -19,6 +19,34 @@ const APP_URL = rawBotUrl.startsWith('http') ? rawBotUrl : GITHUB_APP_URL;
 
 let lastUpdateId = 0;
 let isPollingRunning = false;
+let cachedBotUsername = '';
+
+async function ensureBotUsername(): Promise<string> {
+  if (cachedBotUsername) return cachedBotUsername;
+  if (!BOT_TOKEN) return '';
+  try {
+    const res = await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/getMe`, {
+      signal: AbortSignal.timeout(8000),
+    });
+    const data = await res.json();
+    const raw = typeof data?.result?.username === 'string' ? data.result.username.trim() : '';
+    if (data?.ok && /^[a-zA-Z0-9_]{3,64}$/.test(raw)) {
+      cachedBotUsername = raw;
+      console.log(`[Telegram Bot] Resolved bot username: @${cachedBotUsername}`);
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.warn('[Telegram Bot] getMe failed:', msg);
+  }
+  return cachedBotUsername;
+}
+
+async function getBotDmUrl(startParam: string = 'play'): Promise<string | null> {
+  const uname = await ensureBotUsername();
+  if (!uname) return null;
+  const safeParam = /^[a-zA-Z0-9_-]{1,64}$/.test(startParam) ? startParam : 'play';
+  return `https://t.me/${uname}?start=${safeParam}`;
+}
 
 const ADMIN_TG_USERNAME = 'perezc4el';
 const BASE_PAGE_SIZE = 3;
@@ -692,29 +720,45 @@ async function sendTelegramReply(
   text: string,
   isPrivateChat: boolean,
   targetUrl: string = APP_URL,
-  primaryButtonText: string = '🎮 Играть в Skibidi Universe Battle'
+  primaryButtonText: string = '🎮 Играть в Skibidi Universe Battle',
+  groupStartParam: string = 'play'
 ): Promise<boolean> {
+  const groupDmUrl = !isPrivateChat ? await getBotDmUrl(groupStartParam) : null;
   const canUseWebApp = isPrivateChat && targetUrl.startsWith('https://');
-  const buildKeyboard = (includeWebApp: boolean) => ({
-    inline_keyboard: [
-      ...(includeWebApp
-        ? [
-            [
-              {
-                text: primaryButtonText,
-                web_app: { url: targetUrl },
-              },
-            ],
-          ]
-        : []),
-      [
-        {
-          text: includeWebApp ? '🌐 Открыть в браузере' : primaryButtonText,
-          url: targetUrl,
-        },
+  const buildKeyboard = (includeWebApp: boolean) => {
+    if (!isPrivateChat && groupDmUrl) {
+      return {
+        inline_keyboard: [
+          [
+            {
+              text: primaryButtonText,
+              url: groupDmUrl,
+            },
+          ],
+        ],
+      };
+    }
+    return {
+      inline_keyboard: [
+        ...(includeWebApp
+          ? [
+              [
+                {
+                  text: primaryButtonText,
+                  web_app: { url: targetUrl },
+                },
+              ],
+            ]
+          : []),
+        [
+          {
+            text: includeWebApp ? '🌐 Открыть в браузере' : primaryButtonText,
+            url: targetUrl,
+          },
+        ],
       ],
-    ],
-  });
+    };
+  };
 
   const postMessage = async (includeWebApp: boolean) => {
     const res = await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/sendMessage`, {
@@ -772,7 +816,20 @@ async function handleTelegramMessage(message: any) {
 
   if (/^\/(start|play|game)(?:@\S+)?(?:\s|$)/i.test(text)) {
     const pendingItems = senderUsername ? getPendingGrantItemsForUser(senderUsername) : [];
-    if (pendingItems.length > 0 && isPrivateChat) {
+    if (!isPrivateChat) {
+      await sendTelegramReply(
+        chatId,
+        pendingItems.length > 0
+          ? '🎮 Чтобы играть со своего Telegram-аккаунта и забрать награду, перейди в личные сообщения бота по кнопке ниже 👇'
+          : '🎮 Чтобы играть со своего Telegram-аккаунта и сохранить прогресс, перейди в личные сообщения бота по кнопке ниже 👇',
+        false,
+        APP_URL,
+        pendingItems.length > 0 ? '🎁 Забрать награду и играть в ЛС' : '📩 Открыть бота в ЛС и играть',
+        pendingItems.length > 0 ? 'claim' : 'play'
+      );
+      return;
+    }
+    if (pendingItems.length > 0) {
       const summary = summarizeGrantItems(pendingItems);
       const token = encodeGrantToken(senderUsername, pendingItems);
       const grantUrl = buildAppUrlWithGrant(token);
@@ -780,7 +837,7 @@ async function handleTelegramMessage(message: any) {
       await sendTelegramReply(
         chatId,
         `Здравствуй, это меню Skibidi Universe Battle!\n\n🎁 У тебя есть награда от @perezC4el:\n${parts.join('\n')}\n\nНажми кнопку ниже, чтобы забрать её в игре (или вставь код в Настройки → Восст. / Секретный код):\n${token}`,
-        isPrivateChat,
+        true,
         grantUrl,
         '🎁 Забрать награду и играть'
       );
@@ -789,7 +846,7 @@ async function handleTelegramMessage(message: any) {
     await sendTelegramReply(
       chatId,
       'Здравствуй, это меню Skibidi Universe Battle, для начала игры нажми на кнопку',
-      isPrivateChat
+      true
     );
     return;
   }
@@ -801,11 +858,25 @@ async function handleTelegramMessage(message: any) {
     }
     const pendingItems = getPendingGrantItemsForUser(senderUsername);
     if (pendingItems.length === 0) {
-      await sendTelegramReply(chatId, '📭 У вас сейчас нет ожидающих наград.', isPrivateChat);
+      await sendTelegramReply(
+        chatId,
+        '📭 У вас сейчас нет ожидающих наград.',
+        isPrivateChat,
+        APP_URL,
+        isPrivateChat ? '🎮 Играть в Skibidi Universe Battle' : '📩 Открыть бота в ЛС и играть',
+        'play'
+      );
       return;
     }
     if (!isPrivateChat) {
-      await sendTelegramText(chatId, '📩 Напишите /claim боту в личные сообщения, чтобы получить персональную кнопку награды.');
+      await sendTelegramReply(
+        chatId,
+        '🎁 У вас есть ожидающая награда! Нажмите кнопку ниже, чтобы перейти в личные сообщения бота и забрать её 👇',
+        false,
+        APP_URL,
+        '🎁 Забрать награду в ЛС',
+        'claim'
+      );
       return;
     }
     const summary = summarizeGrantItems(pendingItems);
@@ -1028,6 +1099,7 @@ async function startTelegramPolling() {
   }
 
   console.log('[Telegram Bot] Initializing bot polling mode...');
+  await ensureBotUsername();
 
   // Delete any existing webhook so getUpdates polling works without conflicts
   try {
