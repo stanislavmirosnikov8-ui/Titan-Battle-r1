@@ -21,6 +21,7 @@ import {
   drawEnemySprite,
   drawHammerProjectile,
   drawHeroSprite,
+  drawSandboxDummySprite,
   drawScytheProjectile,
   drawSpeakerKnifeEmbedded,
   drawTvmanTeleportPortalAndArm,
@@ -369,6 +370,12 @@ export class ArenaEngine {
   private clockCharmTextCd = 0;
   private clockShurikens: ClockShuriken[] = [];
 
+  // Sandbox mode state
+  public isSandboxMode = false;
+  private sandboxEnemyKind: 'none' | 'boss' | 'dummy' | 'hero_dummy' = 'none';
+  private sandboxDummyCharId: CharacterId = 'videotaper';
+  private sandboxTimeStopped = false;
+
   // PvP Online Multiplayer state
   public isPvpMode = false;
   public pvpOpponentCharId: CharacterId = 'videotaper';
@@ -606,6 +613,12 @@ export class ArenaEngine {
     this.joystickVec.y = y;
   }
 
+  public clearInputs() {
+    this.keys.clear();
+    this.joystickVec.x = 0;
+    this.joystickVec.y = 0;
+  }
+
   public setMouseScreenPosition(clientX: number, clientY: number) {
     if (this.autoAim) return;
     const rect = this.canvas.getBoundingClientRect();
@@ -635,6 +648,9 @@ export class ArenaEngine {
   public startBattle(charId: CharacterId, enemyId: EnemyId) {
     this.stop();
     this.isPvpMode = false;
+    this.isSandboxMode = false;
+    this.sandboxEnemyKind = 'none';
+    this.sandboxTimeStopped = false;
     this.onPvpSyncState = undefined;
     this.onPvpEvent = undefined;
     this.charId = charId;
@@ -908,6 +924,376 @@ export class ArenaEngine {
     }
     this.emitHud();
     this.loop(this.lastTimestamp);
+  }
+
+  private getSandboxSpawnPoint(radius: number, desiredDist: number = 300): { x: number; y: number } {
+    const pad = radius + 36;
+    const facing = Number.isFinite(this.pAngle) ? this.pAngle : 0;
+    const candidates = [facing, 0, Math.PI, Math.PI * 0.5, -Math.PI * 0.5];
+    let bestX = Math.max(pad, Math.min(ARENA_W - pad, this.px + Math.cos(facing) * desiredDist));
+    let bestY = Math.max(pad, Math.min(ARENA_H - pad, this.py + Math.sin(facing) * desiredDist));
+    let bestDist = Math.hypot(bestX - this.px, bestY - this.py);
+    for (const ang of candidates) {
+      const cx = Math.max(pad, Math.min(ARENA_W - pad, this.px + Math.cos(ang) * desiredDist));
+      const cy = Math.max(pad, Math.min(ARENA_H - pad, this.py + Math.sin(ang) * desiredDist));
+      const d = Math.hypot(cx - this.px, cy - this.py);
+      if (d > bestDist + 20) {
+        bestDist = d;
+        bestX = cx;
+        bestY = cy;
+      }
+    }
+    return { x: bestX, y: bestY };
+  }
+
+  private clearEnemyHazards() {
+    this.projectiles = this.projectiles.filter((p) => p.fromPlayer);
+    this.beams = this.beams.filter((b) => b.fromPlayer);
+    this.telegraphs = [];
+    this.acidPools = [];
+    this.allyActive = false;
+    this.allyHp = 0;
+    this.allyHeldOrbs = [];
+    this.eHeldOrbs = [];
+    this.eClockFreezeTimer = 0;
+    this.allyClockFreezeTimer = 0;
+    this.eCharmedTimer = 0;
+    this.allyCharmedTimer = 0;
+    this.eShieldHp = 0;
+    this.pSpeakerKnifeTimer = 0;
+    this.pSpeakerKnifeTargetKey = null;
+    this.pTvmanFireMainTimer = 0;
+    this.pTvmanFireAllyTimer = 0;
+    this.pTvmanScreenFreezeMainTimer = 0;
+    this.pTvmanScreenFreezeAllyTimer = 0;
+    this.pTvmanScreenSlowMainTimer = 0;
+    this.pTvmanScreenSlowAllyTimer = 0;
+    this.pExecSlowMainTimer = 0;
+    this.pExecSlowAllyTimer = 0;
+    this.pSpeakerSoundBlastEnemySlowMain = 0;
+    this.pSpeakerSoundBlastEnemySlowAlly = 0;
+  }
+
+  public startSandbox(charId: CharacterId) {
+    this.startBattle(charId, 'gman4');
+    this.isSandboxMode = true;
+    this.sandboxEnemyKind = 'none';
+    this.sandboxTimeStopped = false;
+    this.px = ARENA_W / 2;
+    this.py = ARENA_H / 2;
+    this.pAngle = 0;
+    this.camX = this.px;
+    this.camY = this.py;
+    this.eHp = 0;
+    this.eMaxHp = 0;
+    this.allyActive = false;
+    this.allyHp = 0;
+    this.clearEnemyHazards();
+    this.spawnFloatingText(this.px, this.py - 72, '🧪 SANDBOX — НАЖМИТЕ CMD ДЛЯ КОМАНД', '#2dd4bf', true);
+    this.emitHud();
+  }
+
+  public sandboxSetCharacter(charId: CharacterId) {
+    if (!this.isSandboxMode) return;
+    const hero = CHARACTERS[charId];
+    if (!hero) return;
+    this.charId = charId;
+    this.pHp = hero.maxHp;
+    this.pMaxHp = hero.maxHp;
+    this.pShield = hero.maxShield;
+    this.pMaxShield = hero.maxShield;
+    this.pRadius = hero.radius;
+    this.pHitFlash = 0;
+    this.pSwing = 0;
+    this.pAttackKind = 'none';
+    this.pCastAnim = 0;
+    this.pDashTimer = 0;
+    this.pFlameTimer = 0;
+    this.pScaleMultiplier = 1;
+    this.pStompTimer = 0;
+    this.pStompExecuted = false;
+    this.pCoreLaserSlowTimer = 0;
+    this.pSoundScreenTimer = 0;
+    this.pRtxTimer = 0;
+    this.pTitanBattleMode = false;
+    this.pTitanRushTimer = 0;
+    this.pTitanHammerSpinTimer = 0;
+    this.pTitanHammerThrownTimer = 0;
+    this.pTitanModeSwitchTimer = 0;
+    this.pBruteAssistUsed = false;
+    this.pBruteCutsceneActive = false;
+    this.pExecScytheBroken = false;
+    this.pExecScytheFlightState = 'held';
+    this.pExecScytheSpinTimer = 0;
+    this.pExecScytheLaserWindup = 0;
+    this.pExecScytheLaserTimer = 0;
+    this.pExecAstroSpeedTimer = 0;
+    this.pTvmanSwordLost = false;
+    this.pTvmanScreenMode = 'red';
+    this.pTvmanSpinTimer = 0;
+    this.pTvmanScreenTimer = 0;
+    this.pTvmanCoreLaserTimer = 0;
+    this.pTvmanSlamTimer = 0;
+    this.pTvmanPortalTimer = 0;
+    this.pTvmanAbsorbTimer = 0;
+    this.pInjuredAbsorbActive = false;
+    this.pInjuredHeldOrb = null;
+    this.pSpeakerCoreLaserActive = false;
+    this.pSpeakerJetpackTimer = 0;
+    this.pSpeakerSpinTimer = 0;
+    this.pSpeakerSoundBlastTimer = 0;
+    this.pSpeakerKnifeTimer = 0;
+    this.pSpeakerKnifeTargetKey = null;
+    this.pClockTimeStopTimer = 0;
+    this.pClockSelfHealTimer = 0;
+    this.clockShurikens = [];
+    this.beams = this.beams.filter((b) => !b.fromPlayer);
+    this.cooldowns = hero.skills.map(() => 0);
+    this.titanNormalCooldowns = TITAN_NORMAL_SKILLS.map(() => 0);
+    this.titanBattleCooldowns = TITAN_BATTLE_SKILLS.map(() => 0);
+
+    if (charId === 'clockman') {
+      this.sfx.clockmanSfx();
+    } else {
+      this.sfx.shield();
+    }
+    this.shockwaves.push({
+      x: this.px,
+      y: this.py,
+      radius: 18,
+      maxRadius: 140,
+      color: hero.accentHex,
+      life: 0.35,
+      maxLife: 0.35,
+    });
+    this.spawnBurst(this.px, this.py, hero.accentHex, 16);
+    this.spawnFloatingText(this.px, this.py - 68, `🔄 ${hero.name}`, hero.accentHex, true);
+    this.emitHud();
+  }
+
+  public sandboxSpawnBoss(enemyId: EnemyId) {
+    if (!this.isSandboxMode) return;
+    const boss = ENEMIES[enemyId];
+    if (!boss) return;
+    this.clearEnemyHazards();
+    this.enemyId = enemyId;
+    this.sandboxEnemyKind = 'boss';
+    const pos = this.getSandboxSpawnPoint(boss.radius, 340);
+    this.ex = pos.x;
+    this.ey = pos.y;
+    this.evx = 0;
+    this.evy = 0;
+    this.eAngle = Math.atan2(this.py - this.ey, this.px - this.ex);
+    this.eHp = boss.maxHp;
+    this.eMaxHp = boss.maxHp;
+    this.eRadius = boss.radius;
+    this.eHitFlash = 0;
+    this.eCastAnim = 0;
+    this.eTeleportAlpha = 1;
+    this.eLaserCd = 1.6;
+    this.eVolleyCd = 1.1;
+    this.eDashCd = 3.2;
+    this.eDashTimer = 0;
+    this.eChargeWindup = 0;
+    this.eTeleportCd = 4.8;
+    this.eSpeakerCd = 2.6;
+    this.eSawCd = 0.4;
+    this.eAcidCd = 1.4;
+    this.eVomitWindup = 0;
+    this.eVomitSprayTimer = 0;
+    this.eVomitCd = 2.6;
+    this.eRamAngle = this.eAngle;
+    this.eRamSpeed = 430;
+    this.eDetainerPunchCd = 0.6;
+    this.eDetainerPunchAnim = 0;
+    this.eDetainerLaserCd = 3.5;
+    this.eDetainerLaserWindup = 0;
+    this.eDetainerLaserTimer = 0;
+    this.eDetainerLaserTick = 0;
+    this.eDetainerLaserAngle = this.eAngle;
+    this.eDetainerTrailTimer = 0;
+    this.eOrbHoldTimer = 0;
+    this.eJuggPunchCd = 0.8;
+    this.eJuggRamCd = 2.5;
+    this.eJuggRamWindup = 0;
+    this.eJuggRamTimer = 0;
+    this.eJuggMegaShotCd = 6.0;
+    this.eJuggLaserCd = 4.0;
+    this.eJuggLaserTimer = 0;
+    this.eJuggShieldCd = 5.0;
+    this.eShieldHp = 0;
+    this.eJuggSpinCd = 3.5;
+    this.eJuggSpinTimer = 0;
+    this.eJuggSpinTick = 0;
+    this.eJuggPunchAnim = 0;
+    this.eJuggMegaShotAnim = 0;
+    this.eJuggEyeLaserAngle = this.eAngle;
+    this.eJuggMegaDashCd = 7.5;
+    this.eJuggMegaDashWindup = 0;
+    this.eJuggMegaDashActive = false;
+    this.eJuggMegaDashTimer = 0;
+    this.eJuggStunTimer = 0;
+    this.eAstroPhase = 'phase1';
+    this.eAstroCutsceneTimer = 0;
+    this.eAstroFallProgress = 0;
+    this.eAstroPunchCd = 1.2;
+    this.eAstroPunchAnim = 0;
+    this.eAstroBlasterCd = 2.6;
+    this.eAstroBlasterAnim = 0;
+    this.eAstroDashCd = 2.4;
+    this.eAstroLaserCd = 4.2;
+    this.eAstroLaserTimer = 0;
+    this.eAstroComboCd = 6.5;
+    this.eAstroComboWindup = 0;
+    this.eAstroComboDashTimer = 0;
+    this.eAstroComboAngle = this.eAngle;
+    this.eAstroRedLaserCd = 3.2;
+    this.eAstroRedLaserWindup = 0;
+    this.eAstroTrailTimer = 0;
+
+    this.sfx.dash();
+    this.shockwaves.push({
+      x: this.ex,
+      y: this.ey,
+      radius: 20,
+      maxRadius: 170,
+      color: boss.accentHex,
+      life: 0.4,
+      maxLife: 0.4,
+    });
+    this.spawnBurst(this.ex, this.ey, boss.accentHex, 18);
+    this.spawnFloatingText(this.ex, this.ey - this.eRadius - 24, `⚡ ${boss.name}`, boss.accentHex, true);
+    this.emitHud();
+  }
+
+  public sandboxSpawnDummy() {
+    if (!this.isSandboxMode) return;
+    this.clearEnemyHazards();
+    this.enemyId = 'gman4';
+    this.sandboxEnemyKind = 'dummy';
+    const radius = 46;
+    const pos = this.getSandboxSpawnPoint(radius, 270);
+    this.ex = pos.x;
+    this.ey = pos.y;
+    this.evx = 0;
+    this.evy = 0;
+    this.eAngle = Math.PI;
+    this.eHp = 1000;
+    this.eMaxHp = 1000;
+    this.eRadius = radius;
+    this.eHitFlash = 0;
+    this.eTeleportAlpha = 1;
+
+    this.sfx.shield();
+    this.shockwaves.push({
+      x: this.ex,
+      y: this.ey,
+      radius: 16,
+      maxRadius: 130,
+      color: '#cbd5e1',
+      life: 0.35,
+      maxLife: 0.35,
+    });
+    this.spawnBurst(this.ex, this.ey, '#cbd5e1', 12);
+    this.spawnFloatingText(this.ex, this.ey - radius - 26, '🎯 DUMMY (1000 HP)', '#e2e8f0', true);
+    this.emitHud();
+  }
+
+  public sandboxSpawnHeroDummy(charId: CharacterId) {
+    if (!this.isSandboxMode) return;
+    const hero = CHARACTERS[charId];
+    if (!hero) return;
+    this.clearEnemyHazards();
+    this.enemyId = 'gman4';
+    this.sandboxEnemyKind = 'hero_dummy';
+    this.sandboxDummyCharId = charId;
+    const pos = this.getSandboxSpawnPoint(hero.radius, 280);
+    this.ex = pos.x;
+    this.ey = pos.y;
+    this.evx = 0;
+    this.evy = 0;
+    this.eAngle = Math.PI;
+    this.eHp = hero.maxHp;
+    this.eMaxHp = hero.maxHp;
+    this.eRadius = hero.radius;
+    this.eHitFlash = 0;
+    this.eTeleportAlpha = 1;
+
+    this.sfx.shield();
+    this.shockwaves.push({
+      x: this.ex,
+      y: this.ey,
+      radius: 18,
+      maxRadius: 140,
+      color: hero.accentHex,
+      life: 0.35,
+      maxLife: 0.35,
+    });
+    this.spawnBurst(this.ex, this.ey, hero.accentHex, 14);
+    this.spawnFloatingText(
+      this.ex,
+      this.ey - hero.radius - 26,
+      `🎯 DUMMY: ${hero.name} (${hero.maxHp} HP)`,
+      hero.accentHex,
+      true
+    );
+    this.emitHud();
+  }
+
+  public sandboxSetTimeStop(stopped: boolean) {
+    if (!this.isSandboxMode) return;
+    this.sandboxTimeStopped = stopped;
+    if (stopped) {
+      this.sfx.clockmanTimeStop();
+      this.shockwaves.push({
+        x: this.px,
+        y: this.py,
+        radius: 24,
+        maxRadius: 680,
+        color: '#cbd5e1',
+        life: 0.6,
+        maxLife: 0.6,
+      });
+      this.spawnFloatingText(this.px, this.py - 68, '⏳ TIME STOP', '#e2e8f0', true);
+    } else {
+      this.pClockTimeStopTimer = 0;
+      this.sfx.dash();
+      this.shockwaves.push({
+        x: this.px,
+        y: this.py,
+        radius: 24,
+        maxRadius: 420,
+        color: '#38bdf8',
+        life: 0.4,
+        maxLife: 0.4,
+      });
+      this.spawnFloatingText(this.px, this.py - 68, '▶ TIME RESTORE', '#38bdf8', true);
+    }
+    this.emitHud();
+  }
+
+  public sandboxClearEnemy() {
+    if (!this.isSandboxMode) return;
+    this.sandboxEnemyKind = 'none';
+    this.eHp = 0;
+    this.eMaxHp = 0;
+    this.clockShurikens = [];
+    this.clearEnemyHazards();
+    this.spawnFloatingText(this.px, this.py - 62, '🧹 АРЕНА ОЧИЩЕНА', '#94a3b8', true);
+    this.emitHud();
+  }
+
+  public sandboxHealPlayer() {
+    if (!this.isSandboxMode) return;
+    this.pHp = this.pMaxHp;
+    this.pShield = this.pMaxShield;
+    this.cooldowns = this.cooldowns.map(() => 0);
+    this.titanNormalCooldowns = this.titanNormalCooldowns.map(() => 0);
+    this.titanBattleCooldowns = this.titanBattleCooldowns.map(() => 0);
+    this.sfx.shield();
+    this.spawnBurst(this.px, this.py, '#4ade80', 14);
+    this.spawnFloatingText(this.px, this.py - 62, '💚 HP И КД ВОССТАНОВЛЕНЫ', '#4ade80', true);
+    this.emitHud();
   }
 
   public startPvpBattle(opts: {
@@ -2753,6 +3139,24 @@ export class ArenaEngine {
   }
 
   private getLivingTargets(): EnemyTarget[] {
+    if (this.isSandboxMode) {
+      if (this.sandboxEnemyKind === 'none') return [];
+      if (this.sandboxEnemyKind === 'dummy' || this.sandboxEnemyKind === 'hero_dummy') {
+        if (this.eHp > 0) {
+          return [
+            {
+              key: 'main',
+              enemyId: 'gman4',
+              x: this.ex,
+              y: this.ey,
+              radius: this.eRadius,
+              hp: this.eHp,
+            },
+          ];
+        }
+        return [];
+      }
+    }
     if (this.isPvpMode) {
       if (this.eHp > 0) {
         return [
@@ -2795,6 +3199,16 @@ export class ArenaEngine {
   private getNearestLivingTarget(): EnemyTarget {
     const targets = this.getLivingTargets();
     if (targets.length === 0) {
+      if (this.isSandboxMode) {
+        return {
+          key: 'main',
+          enemyId: this.enemyId,
+          x: this.px + Math.cos(this.pAngle) * 320,
+          y: this.py + Math.sin(this.pAngle) * 320,
+          radius: 40,
+          hp: 0,
+        };
+      }
       return {
         key: 'main',
         enemyId: this.enemyId,
@@ -3530,7 +3944,9 @@ export class ArenaEngine {
     }
 
     if (this.eHp <= 0) return;
-    if (this.enemyId === 'astrojuggernaut' && this.eShieldHp > 0) {
+    const isSandboxDummy =
+      this.isSandboxMode && (this.sandboxEnemyKind === 'dummy' || this.sandboxEnemyKind === 'hero_dummy');
+    if (!isSandboxDummy && this.enemyId === 'astrojuggernaut' && this.eShieldHp > 0) {
       const absorbed = Math.min(this.eShieldHp, amount);
       this.eShieldHp -= absorbed;
       amount -= absorbed;
@@ -3549,8 +3965,10 @@ export class ArenaEngine {
     }
     this.eHp = Math.max(0, this.eHp - amount);
     this.damageDealt += amount;
-    this.evx += kbx;
-    this.evy += kby;
+    if (!isSandboxDummy) {
+      this.evx += kbx;
+      this.evy += kby;
+    }
     this.eHitFlash = 0.12;
     this.screenShake = Math.min(12, this.screenShake + 4);
     this.sfx.hit();
@@ -3564,11 +3982,11 @@ export class ArenaEngine {
     this.spawnBurst(this.ex, this.ey, color, 10);
 
     if (this.eHp <= 0) {
-      if (this.enemyId === 'astroufo' && this.eAstroPhase === 'phase1') {
+      if (!isSandboxDummy && this.enemyId === 'astroufo' && this.eAstroPhase === 'phase1') {
         this.startAstroCutscene();
         return;
       }
-      if (this.enemyId === 'astroufo' && this.eAstroPhase === 'phase2') {
+      if (!isSandboxDummy && this.enemyId === 'astroufo' && this.eAstroPhase === 'phase2') {
         this.sfx.explosion(0.32);
         this.spawnBurst(this.ex, this.ey, '#ef4444', 24);
         this.spawnFloatingText(this.ex, this.ey - 60, 'СЛОМАННЫЙ UFO ПОВЕРЖЕН!', '#ef4444', true);
@@ -3698,6 +4116,28 @@ export class ArenaEngine {
   }
 
   private finishBattle(outcome: 'VICTORY' | 'DEFEAT') {
+    if (this.isSandboxMode) {
+      if (outcome === 'VICTORY') {
+        this.sfx.explosion(0.32);
+        this.spawnBurst(this.ex, this.ey, '#fbbf24', 28);
+        this.spawnFloatingText(this.ex, this.ey - 56, '💀 ЦЕЛЬ УНИЧТОЖЕНА', '#fbbf24', true);
+        this.sandboxEnemyKind = 'none';
+        this.eHp = 0;
+        this.eMaxHp = 0;
+        this.clearEnemyHazards();
+      } else {
+        this.sfx.shield();
+        this.spawnBurst(this.px, this.py, '#2dd4bf', 20);
+        this.pHp = this.pMaxHp;
+        this.pShield = this.pMaxShield;
+        this.pHitFlash = 0.18;
+        this.projectiles = this.projectiles.filter((p) => p.fromPlayer);
+        this.spawnFloatingText(this.px, this.py - 64, '🔄 ВОЗРОЖДЕНИЕ (SANDBOX)', '#2dd4bf', true);
+      }
+      this.emitHud();
+      return;
+    }
+
     this.running = false;
     this.pBruteCutsceneActive = false;
     if (this.rafId !== null) {
@@ -4002,9 +4442,10 @@ export class ArenaEngine {
       this.camX += (focusX - this.camX) * camLerp;
       this.camY += (focusY - this.camY) * camLerp;
     } else {
+      const hasTargets = this.getLivingTargets().length > 0;
       const nearest = this.getNearestLivingTarget();
-      const targetCamX = this.px * 0.82 + nearest.x * 0.18;
-      const targetCamY = this.py * 0.82 + nearest.y * 0.18;
+      const targetCamX = hasTargets ? this.px * 0.82 + nearest.x * 0.18 : this.px;
+      const targetCamY = hasTargets ? this.py * 0.82 + nearest.y * 0.18 : this.py;
       const camLerp = 1 - Math.pow(0.001, dt);
       this.camX += (targetCamX - this.camX) * camLerp;
       this.camY += (targetCamY - this.camY) * camLerp;
@@ -4983,6 +5424,26 @@ export class ArenaEngine {
 
   private updateBoss(dt: number) {
     if (this.isPvpMode) return;
+    if (this.isSandboxMode && this.sandboxEnemyKind === 'none') return;
+    if (this.isSandboxMode && (this.sandboxEnemyKind === 'dummy' || this.sandboxEnemyKind === 'hero_dummy')) {
+      this.evx = 0;
+      this.evy = 0;
+      if (this.sandboxTimeStopped || this.pClockTimeStopTimer > 0 || this.eClockFreezeTimer > 0) {
+        if (Math.random() < 0.2) {
+          this.addParticle({
+            x: this.ex + (Math.random() - 0.5) * this.eRadius * 1.4,
+            y: this.ey + (Math.random() - 0.5) * this.eRadius * 1.4,
+            vx: (Math.random() - 0.5) * 28,
+            vy: (Math.random() - 0.5) * 28,
+            size: 4,
+            color: '#facc15',
+            life: 0.2,
+            maxLife: 0.2,
+          });
+        }
+      }
+      return;
+    }
     if (this.pSoundScreenTimer > 0) {
       const distToPlayer = Math.hypot(this.px - this.ex, this.py - this.ey);
       if (distToPlayer <= 400 + this.eRadius) {
@@ -5002,7 +5463,13 @@ export class ArenaEngine {
       }
     }
 
-    if (this.pTvmanCoreLaserTimer > 0 || this.pTvmanScreenFreezeMainTimer > 0 || this.pClockTimeStopTimer > 0 || this.eClockFreezeTimer > 0) {
+    if (
+      this.sandboxTimeStopped ||
+      this.pTvmanCoreLaserTimer > 0 ||
+      this.pTvmanScreenFreezeMainTimer > 0 ||
+      this.pClockTimeStopTimer > 0 ||
+      this.eClockFreezeTimer > 0
+    ) {
       if (Math.random() < 0.35) {
         this.addParticle({
           x: this.ex + (Math.random() - 0.5) * this.eRadius * 1.5,
@@ -5011,7 +5478,7 @@ export class ArenaEngine {
           vy: (Math.random() - 0.5) * 35,
           size: 5,
           color:
-            this.pClockTimeStopTimer > 0 || this.eClockFreezeTimer > 0
+            this.sandboxTimeStopped || this.pClockTimeStopTimer > 0 || this.eClockFreezeTimer > 0
               ? '#facc15'
               : this.pTvmanCoreLaserTimer > 0
                 ? '#a855f7'
@@ -6212,7 +6679,13 @@ export class ArenaEngine {
   }
 
   private updateAllyDetainer(dt: number) {
-    if (this.pTvmanCoreLaserTimer > 0 || this.pTvmanScreenFreezeAllyTimer > 0 || this.pClockTimeStopTimer > 0 || this.allyClockFreezeTimer > 0) {
+    if (
+      this.sandboxTimeStopped ||
+      this.pTvmanCoreLaserTimer > 0 ||
+      this.pTvmanScreenFreezeAllyTimer > 0 ||
+      this.pClockTimeStopTimer > 0 ||
+      this.allyClockFreezeTimer > 0
+    ) {
       if (Math.random() < 0.35) {
         this.addParticle({
           x: this.allyEx + (Math.random() - 0.5) * this.allyRadius * 1.5,
@@ -6221,7 +6694,7 @@ export class ArenaEngine {
           vy: (Math.random() - 0.5) * 35,
           size: 5,
           color:
-            this.pClockTimeStopTimer > 0 || this.allyClockFreezeTimer > 0
+            this.sandboxTimeStopped || this.pClockTimeStopTimer > 0 || this.allyClockFreezeTimer > 0
               ? '#facc15'
               : this.pTvmanCoreLaserTimer > 0
                 ? '#a855f7'
@@ -6891,11 +7364,14 @@ export class ArenaEngine {
               sh.tickTimer = 0.25; // 4.375 * 4 = 17.5 dmg/sec per shuriken
               this.damageTarget(target.key, 4.375, 0, 0, '#fbbf24');
             }
+            const isPassiveDummy =
+              this.isSandboxMode && (this.sandboxEnemyKind === 'dummy' || this.sandboxEnemyKind === 'hero_dummy');
             const targetFrozen =
+              this.sandboxTimeStopped ||
               this.pClockTimeStopTimer > 0 ||
               (target.key === 'ally' ? this.allyClockFreezeTimer > 0 : this.eClockFreezeTimer > 0);
             const targetCharmed = target.key === 'ally' ? this.allyCharmedTimer > 0 : this.eCharmedTimer > 0;
-            if (!targetFrozen && !targetCharmed) {
+            if (!isPassiveDummy && !targetFrozen && !targetCharmed) {
               sh.swatTimer -= dt;
               if (sh.swatTimer <= 0) {
                 sh.swatTimer = 1.25;
@@ -7186,6 +7662,61 @@ export class ArenaEngine {
         ctx.textAlign = 'center';
         ctx.fillStyle = '#fef2f2';
         ctx.fillText(`${this.pvpOpponentName} (${Math.ceil(this.eHp)})`, this.ex, barY - 7);
+        ctx.restore();
+      }
+    } else if (this.isSandboxMode && this.sandboxEnemyKind === 'none') {
+      // Empty sandbox arena — wait for /spawn or /dummy command
+    } else if (this.isSandboxMode && (this.sandboxEnemyKind === 'dummy' || this.sandboxEnemyKind === 'hero_dummy')) {
+      if (this.eHp > 0) {
+        const isFrozen = this.sandboxTimeStopped || this.pClockTimeStopTimer > 0 || this.eClockFreezeTimer > 0;
+        if (this.sandboxEnemyKind === 'dummy') {
+          drawSandboxDummySprite(ctx, this.ex, this.ey, this.eRadius, {
+            hitFlash: this.eHitFlash,
+            time: this.time,
+            frozen: isFrozen,
+          });
+        } else {
+          drawHeroSprite(ctx, this.sandboxDummyCharId, this.ex, this.ey, this.eRadius, {
+            angle: Math.PI,
+            hitFlash: this.eHitFlash,
+            time: this.time,
+            isMoving: false,
+            articulatedKnees: this.articulatedKnees,
+          });
+          if (isFrozen) {
+            ctx.save();
+            ctx.strokeStyle = '#fde047';
+            ctx.lineWidth = 3;
+            ctx.globalAlpha = 0.65 + Math.sin(this.time * 8) * 0.15;
+            ctx.setLineDash([8, 6]);
+            ctx.beginPath();
+            ctx.arc(this.ex, this.ey, this.eRadius + 14, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
+        // Overhead Dummy nameplate & HP bar
+        const bw = 124;
+        const bh = 7;
+        const pct = Math.max(0, Math.min(1, this.eHp / Math.max(1, this.eMaxHp)));
+        const barY = this.ey - this.eRadius - 26;
+        const dummyLabel =
+          this.sandboxEnemyKind === 'dummy'
+            ? `DUMMY (${Math.ceil(this.eHp)}/${this.eMaxHp})`
+            : `DUMMY: ${CHARACTERS[this.sandboxDummyCharId].name} (${Math.ceil(this.eHp)})`;
+        const barCol =
+          this.sandboxEnemyKind === 'dummy'
+            ? '#cbd5e1'
+            : CHARACTERS[this.sandboxDummyCharId].accentHex;
+        ctx.save();
+        ctx.fillStyle = 'rgba(2, 6, 23, 0.84)';
+        ctx.fillRect(this.ex - bw / 2 - 2, barY - 2, bw + 4, bh + 4);
+        ctx.fillStyle = barCol;
+        ctx.fillRect(this.ex - bw / 2, barY, bw * pct, bh);
+        ctx.font = 'bold 11px "JetBrains Mono", monospace';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillText(dummyLabel, this.ex, barY - 6);
         ctx.restore();
       }
     } else if (this.eHp > 0 || (this.enemyId === 'astroufo' && this.eAstroPhase === 'cutscene')) {
@@ -7810,7 +8341,7 @@ export class ArenaEngine {
 
     ctx.restore();
 
-    if (this.pClockTimeStopTimer > 0) {
+    if (this.pClockTimeStopTimer > 0 || this.sandboxTimeStopped) {
       ctx.save();
       ctx.fillStyle = 'rgba(148, 163, 184, 0.12)';
       ctx.fillRect(0, 0, w, h);
@@ -8102,16 +8633,46 @@ export class ArenaEngine {
           : this.titanNormalCooldowns
         : this.cooldowns;
 
-    const isPhase2 = !this.isPvpMode && this.enemyId === 'astroufo' && this.eAstroPhase === 'phase2';
+    const isSandboxBoss = this.isSandboxMode && this.sandboxEnemyKind === 'boss';
+    const isPhase2 =
+      !this.isPvpMode &&
+      (!this.isSandboxMode || isSandboxBoss) &&
+      this.enemyId === 'astroufo' &&
+      this.eAstroPhase === 'phase2';
     const oppHero = CHARACTERS[this.pvpOpponentCharId];
+    const dummyHero = CHARACTERS[this.sandboxDummyCharId];
     const bossName = this.isPvpMode
       ? `${this.pvpOpponentName} (${oppHero.name})`
-      : isPhase2
-        ? 'Deteiner + Сломанный UFO'
-        : boss.name;
-    const bossHp = isPhase2 ? Math.ceil(this.eHp + this.allyHp) : Math.ceil(this.eHp);
-    const bossMaxHp = isPhase2 ? 150 + this.allyMaxHp : this.eMaxHp;
-    const bossColor = this.isPvpMode ? oppHero.accentHex : boss.accentHex;
+      : this.isSandboxMode && this.sandboxEnemyKind === 'none'
+        ? 'SANDBOX · ПУСТО'
+        : this.isSandboxMode && this.sandboxEnemyKind === 'dummy'
+          ? 'Dummy'
+          : this.isSandboxMode && this.sandboxEnemyKind === 'hero_dummy'
+            ? `Dummy: ${dummyHero.name}`
+            : isPhase2
+              ? 'Deteiner + Сломанный UFO'
+              : boss.name;
+    const bossHp =
+      this.isSandboxMode && this.sandboxEnemyKind === 'none'
+        ? 0
+        : isPhase2
+          ? Math.ceil(this.eHp + this.allyHp)
+          : Math.ceil(this.eHp);
+    const bossMaxHp =
+      this.isSandboxMode && this.sandboxEnemyKind === 'none'
+        ? 1
+        : isPhase2
+          ? 150 + this.allyMaxHp
+          : Math.max(1, this.eMaxHp);
+    const bossColor = this.isPvpMode
+      ? oppHero.accentHex
+      : this.isSandboxMode && this.sandboxEnemyKind === 'none'
+        ? '#64748b'
+        : this.isSandboxMode && this.sandboxEnemyKind === 'dummy'
+          ? '#cbd5e1'
+          : this.isSandboxMode && this.sandboxEnemyKind === 'hero_dummy'
+            ? dummyHero.accentHex
+            : boss.accentHex;
 
     this.onHudUpdate({
       playerName: hero.name,
@@ -8140,8 +8701,11 @@ export class ArenaEngine {
       bruteAssistUsed: this.charId === 'brute' && this.pBruteAssistUsed,
       clockmanTimeStopRemaining: this.charId === 'clockman' ? this.pClockTimeStopTimer : 0,
       clockmanShurikenCount: this.charId === 'clockman' ? this.clockShurikens.length : 0,
+      isSandbox: this.isSandboxMode,
+      sandboxTimeStopped: this.isSandboxMode && this.sandboxTimeStopped,
+      sandboxHasEnemy: this.isSandboxMode && this.sandboxEnemyKind !== 'none' && (this.eHp > 0 || (this.allyActive && this.allyHp > 0)),
       cutsceneActive:
-        (!this.isPvpMode && this.enemyId === 'astroufo' && this.eAstroPhase === 'cutscene') ||
+        (!this.isPvpMode && (!this.isSandboxMode || isSandboxBoss) && this.enemyId === 'astroufo' && this.eAstroPhase === 'cutscene') ||
         this.pBruteCutsceneActive,
       damageDealt: Math.round(this.damageDealt),
       elapsedSeconds: this.elapsedSeconds,

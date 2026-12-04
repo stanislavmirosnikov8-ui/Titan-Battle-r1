@@ -170,41 +170,73 @@ export const TopHud: React.FC<TopHudProps> = ({
         )}
       </div>
 
-      {/* Boss HP */}
-      <div
-        className={`top-hud-card flex-1 min-w-0 bg-slate-950/90 border border-amber-400/80 clip-chamfer-sm shadow-[2px_2px_0px_#020617] ${
-          isCompact
-            ? 'max-w-[120px] p-1'
-            : 'max-w-[125px] md:max-w-[240px] p-1 md:p-1.5 sm:border-2'
-        }`}
-      >
-        <div className="flex justify-between items-center mb-0.5 gap-1">
-          <span
-            className={`top-hud-name font-display text-amber-300 truncate leading-none ${
-              isCompact ? 'text-[8px]' : 'text-[8.5px] md:text-xs'
-            }`}
-          >
-            {hud.bossName}
-          </span>
-          <span
-            className={`top-hud-hp font-mono-num font-extrabold text-white shrink-0 leading-none ${
-              isCompact ? 'text-[8px]' : 'text-[8.5px] md:text-xs'
-            }`}
-          >
-            {hud.bossHp}/{hud.bossMaxHp}
-          </span>
-        </div>
+      {/* Boss HP (or empty Sandbox indicator) */}
+      {hud.isSandbox && !hud.sandboxHasEnemy ? (
         <div
-          className={`top-hud-bar-wrap w-full bg-slate-900 border border-slate-700/80 p-[1px] ${
-            isCompact ? 'h-1.5' : 'h-1.5 md:h-2.5'
+          className={`top-hud-card flex-1 min-w-0 bg-slate-950/90 border border-cyan-400/70 clip-chamfer-sm shadow-[2px_2px_0px_#020617] ${
+            isCompact
+              ? 'max-w-[120px] p-1'
+              : 'max-w-[125px] md:max-w-[240px] p-1 md:p-1.5 sm:border-2'
           }`}
         >
+          <div className="flex justify-between items-center mb-0.5 gap-1">
+            <span
+              className={`top-hud-name font-display text-cyan-300 truncate leading-none ${
+                isCompact ? 'text-[8px]' : 'text-[8.5px] md:text-xs'
+              }`}
+            >
+              SANDBOX
+            </span>
+            <span
+              className={`top-hud-hp font-mono-num font-bold text-slate-400 shrink-0 leading-none ${
+                isCompact ? 'text-[8px]' : 'text-[8.5px] md:text-xs'
+              }`}
+            >
+              ПУСТО
+            </span>
+          </div>
           <div
-            className="h-full bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-300 transition-all duration-150"
-            style={{ width: `${bossPct}%` }}
+            className={`top-hud-bar-wrap w-full bg-slate-900 border border-slate-700/80 p-[1px] ${
+              isCompact ? 'h-1.5' : 'h-1.5 md:h-2.5'
+            }`}
           />
         </div>
-      </div>
+      ) : (
+        <div
+          className={`top-hud-card flex-1 min-w-0 bg-slate-950/90 border border-amber-400/80 clip-chamfer-sm shadow-[2px_2px_0px_#020617] ${
+            isCompact
+              ? 'max-w-[120px] p-1'
+              : 'max-w-[125px] md:max-w-[240px] p-1 md:p-1.5 sm:border-2'
+          }`}
+        >
+          <div className="flex justify-between items-center mb-0.5 gap-1">
+            <span
+              className={`top-hud-name font-display text-amber-300 truncate leading-none ${
+                isCompact ? 'text-[8px]' : 'text-[8.5px] md:text-xs'
+              }`}
+            >
+              {hud.bossName}
+            </span>
+            <span
+              className={`top-hud-hp font-mono-num font-extrabold text-white shrink-0 leading-none ${
+                isCompact ? 'text-[8px]' : 'text-[8.5px] md:text-xs'
+              }`}
+            >
+              {hud.bossHp}/{hud.bossMaxHp}
+            </span>
+          </div>
+          <div
+            className={`top-hud-bar-wrap w-full bg-slate-900 border border-slate-700/80 p-[1px] ${
+              isCompact ? 'h-1.5' : 'h-1.5 md:h-2.5'
+            }`}
+          >
+            <div
+              className="h-full bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-300 transition-all duration-150"
+              style={{ width: `${bossPct}%` }}
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 };

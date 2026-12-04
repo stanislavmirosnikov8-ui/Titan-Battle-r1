@@ -143,6 +143,8 @@ interface SelectionModalProps {
   onOpenAchievements: () => void;
   onOpenSettings?: () => void;
   onOpenPvp?: () => void;
+  onOpenSandbox?: () => void;
+  onOpenSandboxCommands?: () => void;
 }
 
 export const SelectionModal: React.FC<SelectionModalProps> = ({
@@ -165,6 +167,8 @@ export const SelectionModal: React.FC<SelectionModalProps> = ({
   onOpenAchievements,
   onOpenSettings,
   onOpenPvp,
+  onOpenSandbox,
+  onOpenSandboxCommands,
 }) => {
   if (phase === 'PLAYING' || phase === 'VICTORY' || phase === 'DEFEAT') return null;
 
@@ -501,6 +505,27 @@ export const SelectionModal: React.FC<SelectionModalProps> = ({
               <span className="px-1.5 py-0.5 bg-rose-950/80 border border-rose-400 text-[10px] text-rose-200 uppercase font-mono">
                 1 VS 1
               </span>
+            </button>
+          </div>
+
+          {/* Commands (above) & Sandbox (very bottom) */}
+          <div className="mt-2.5 pt-2.5 border-t border-slate-800 flex flex-col gap-2">
+            <button
+              type="button"
+              onClick={onOpenSandboxCommands}
+              className="arcade-btn w-full py-2 px-4 bg-slate-950 hover:bg-slate-800 border-2 border-cyan-500/75 text-cyan-200 font-display text-xs sm:text-sm tracking-wider uppercase cursor-pointer flex items-center justify-center gap-2 clip-chamfer-sm"
+            >
+              <span>📜</span>
+              <span className="font-bold">КОМАНДЫ</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenSandbox}
+              className="arcade-btn w-full py-2.5 px-4 bg-gradient-to-r from-emerald-600 via-teal-500 to-cyan-600 hover:from-emerald-500 hover:via-teal-400 hover:to-cyan-500 border-2 border-cyan-200 text-slate-950 font-display text-xs sm:text-sm tracking-wider uppercase cursor-pointer flex items-center justify-center gap-2 shadow-[0_0_15px_rgba(34,211,238,0.28)] clip-chamfer-sm"
+            >
+              <span className="text-base sm:text-lg">🧪</span>
+              <span className="font-black">SANDBOX</span>
             </button>
           </div>
         </div>

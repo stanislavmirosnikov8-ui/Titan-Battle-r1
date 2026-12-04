@@ -10,6 +10,9 @@ import { TopHud } from './components/TopHud';
 import { FpsCounter } from './components/FpsCounter';
 import { SecretCodeModal } from './components/SecretCodeModal';
 import { AchievementsModal } from './components/AchievementsModal';
+import { SandboxCommandsModal } from './components/SandboxCommandsModal';
+import { SandboxConsole } from './components/SandboxConsole';
+import { parseSandboxCommand } from './utils/sandboxCommands';
 import { CHARACTERS, ENEMIES } from './data/roster';
 import {
   BattleResult,
@@ -121,11 +124,18 @@ export default function App() {
   const [pvpOpen, setPvpOpen] = useState(false);
   const [secretCodeModalOpen, setSecretCodeModalOpen] = useState(false);
   const [achievementsOpen, setAchievementsOpen] = useState(false);
+  const [isSandbox, setIsSandbox] = useState(false);
+  const [sandboxChar, setSandboxChar] = useState<CharacterId>('videotaper');
+  const [sandboxConsoleOpen, setSandboxConsoleOpen] = useState(false);
+  const [sandboxCommandsOpen, setSandboxCommandsOpen] = useState(false);
+  const [sandboxDraftCommand, setSandboxDraftCommand] = useState('');
   const [lastResult, setLastResult] = useState<BattleResult | null>(null);
   const [grantBanner, setGrantBanner] = useState<string | null>(null);
   const lastSyncRef = useRef<number>(0);
   const unlockedCharsRef = useRef(unlockedChars);
   const [hud, setHud] = useState<HudSnapshot>(() => buildInitialHud('videotaper', 'gman4'));
+
+  const activeChar: CharacterId = isSandbox ? sandboxChar : selectedChar;
 
   useEffect(() => {
     unlockedCharsRef.current = unlockedChars;
@@ -314,11 +324,11 @@ export default function App() {
     if (phase === 'MENU') {
       sfxRef.current.setBgmMode('menu', false);
     } else if (phase === 'PLAYING') {
-      sfxRef.current.setBgmMode(selectedChar === 'clockman' ? 'clockman_battle' : 'battle', true);
+      sfxRef.current.setBgmMode(activeChar === 'clockman' ? 'clockman_battle' : 'battle', true);
     } else {
       sfxRef.current.setBgmMode('none');
     }
-  }, [phase, selectedChar]);
+  }, [phase, activeChar]);
 
   useEffect(() => {
     const unlock = () => {
@@ -342,6 +352,7 @@ export default function App() {
       sfxRef.current,
       (snapshot) => setHud(snapshot),
       (result) => {
+        if (engineRef.current?.isSandboxMode) return;
         setLastResult(result);
         setPhase(result.outcome);
         if (result.charId === 'tvman' && !result.pvpOpponentName) {
@@ -407,12 +418,87 @@ export default function App() {
   const startBattle = useCallback(
     (charId: CharacterId, enemyId: EnemyId) => {
       sfxRef.current.init();
+      setIsSandbox(false);
+      setSandboxConsoleOpen(false);
       setSelectedChar(charId);
       setSelectedEnemy(enemyId);
       setLastResult(null);
       setHud(buildInitialHud(charId, enemyId));
       setPhase('PLAYING');
       engineRef.current?.startBattle(charId, enemyId);
+    },
+    []
+  );
+
+  const startSandbox = useCallback(() => {
+    sfxRef.current.init();
+    setIsSandbox(true);
+    setSandboxChar(selectedChar);
+    setSandboxConsoleOpen(false);
+    setSandboxCommandsOpen(false);
+    setSandboxDraftCommand('');
+    setLastResult(null);
+    setHud({
+      ...buildInitialHud(selectedChar, selectedEnemy),
+      bossName: 'SANDBOX · ПУСТО',
+      bossHp: 0,
+      bossMaxHp: 1,
+      isSandbox: true,
+      sandboxTimeStopped: false,
+      sandboxHasEnemy: false,
+    });
+    setPhase('PLAYING');
+    engineRef.current?.startSandbox(selectedChar);
+  }, [selectedChar, selectedEnemy]);
+
+  const handleRunSandboxCommand = useCallback(
+    (raw: string): { ok: boolean; message: string } => {
+      const engine = engineRef.current;
+      if (!engine || !engine.isSandboxMode) {
+        return { ok: false, message: 'Команды работают только в режиме Sandbox.' };
+      }
+      const parsed = parseSandboxCommand(raw);
+      switch (parsed.kind) {
+        case 'game': {
+          engine.sandboxSetCharacter(parsed.charId);
+          setSandboxChar(parsed.charId);
+          return { ok: true, message: `Персонаж: ${CHARACTERS[parsed.charId].name}` };
+        }
+        case 'spawn_enemy': {
+          engine.sandboxSpawnBoss(parsed.enemyId);
+          return { ok: true, message: `Заспавнен: ${ENEMIES[parsed.enemyId].name}` };
+        }
+        case 'spawn_dummy': {
+          engine.sandboxSpawnDummy();
+          return { ok: true, message: 'Заспавнен: Dummy (1000 HP)' };
+        }
+        case 'spawn_hero_dummy': {
+          engine.sandboxSpawnHeroDummy(parsed.charId);
+          const hero = CHARACTERS[parsed.charId];
+          return { ok: true, message: `Заспавнен Dummy: ${hero.name} (${hero.maxHp} HP)` };
+        }
+        case 'time': {
+          engine.sandboxSetTimeStop(parsed.stopped);
+          return {
+            ok: true,
+            message: parsed.stopped ? '⏳ Время остановлено' : '▶ Время восстановлено',
+          };
+        }
+        case 'clear': {
+          engine.sandboxClearEnemy();
+          return { ok: true, message: 'Арена очищена' };
+        }
+        case 'heal': {
+          engine.sandboxHealPlayer();
+          return { ok: true, message: 'HP, щит и КД восстановлены' };
+        }
+        case 'help': {
+          setSandboxCommandsOpen(true);
+          return { ok: true, message: 'Открыт список команд' };
+        }
+        case 'error':
+          return { ok: false, message: parsed.message };
+      }
     },
     []
   );
@@ -424,6 +510,8 @@ export default function App() {
 
     sfxRef.current.init();
     setPvpOpen(false);
+    setIsSandbox(false);
+    setSandboxConsoleOpen(false);
     setSelectedChar(me.character);
     setLastResult(null);
     setPhase('PLAYING');
@@ -450,12 +538,53 @@ export default function App() {
     });
   }, []);
 
+  const handleOpenMenu = useCallback(() => {
+    if (engineRef.current?.isPvpMode) {
+      pvpClient.sendGameEvent({ kind: 'forfeit' });
+      pvpClient.leaveRoom();
+    }
+    engineRef.current?.stop();
+    setIsSandbox(false);
+    setSandboxConsoleOpen(false);
+    setPhase('MENU');
+  }, []);
+
   // Keyboard & mouse combat controls
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (sandboxCommandsOpen) {
+        if (e.code === 'Escape') {
+          setSandboxCommandsOpen(false);
+        }
+        return;
+      }
+
       if (phase !== 'PLAYING') return;
+
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        Boolean(target?.isContentEditable);
+
+      if (isTyping || sandboxConsoleOpen) {
+        if (e.code === 'Escape' && sandboxConsoleOpen) {
+          e.preventDefault();
+          setSandboxConsoleOpen(false);
+        }
+        return;
+      }
+
       const engine = engineRef.current;
       if (!engine) return;
+
+      if (isSandbox && (e.key === '/' || (e.code === 'Slash' && !e.shiftKey))) {
+        e.preventDefault();
+        engine.clearInputs();
+        setSandboxDraftCommand('/');
+        setSandboxConsoleOpen(true);
+        return;
+      }
 
       engine.setKey(e.code, true);
 
@@ -476,12 +605,7 @@ export default function App() {
       } else if (e.code === 'Digit8' || e.code === 'KeyZ') {
         engine.triggerSkill(7);
       } else if (e.code === 'Escape') {
-        if (engine.isPvpMode) {
-          pvpClient.sendGameEvent({ kind: 'forfeit' });
-          pvpClient.leaveRoom();
-        }
-        engine.stop();
-        setPhase('MENU');
+        handleOpenMenu();
       }
     };
 
@@ -495,16 +619,7 @@ export default function App() {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [phase]);
-
-  const handleOpenMenu = useCallback(() => {
-    if (engineRef.current?.isPvpMode) {
-      pvpClient.sendGameEvent({ kind: 'forfeit' });
-      pvpClient.leaveRoom();
-    }
-    engineRef.current?.stop();
-    setPhase('MENU');
-  }, []);
+  }, [phase, isSandbox, sandboxConsoleOpen, sandboxCommandsOpen, handleOpenMenu]);
 
   const handleSaveNickname = useCallback((nickname: string) => {
     setCustomNickname(nickname);
@@ -666,7 +781,7 @@ export default function App() {
             }
           }}
           onMouseDown={(e) => {
-            if (phase !== 'PLAYING') return;
+            if (phase !== 'PLAYING' || sandboxConsoleOpen || sandboxCommandsOpen) return;
             if (!autoAim) {
               engineRef.current?.setMouseScreenPosition(e.clientX, e.clientY);
             }
@@ -678,7 +793,8 @@ export default function App() {
           }}
           onContextMenu={(e) => e.preventDefault()}
           className={`block w-full h-full ${autoAim ? 'cursor-default' : 'cursor-crosshair'} ${
-            phase === 'PLAYING' && (hud.clockmanTimeStopRemaining ?? 0) > 0
+            phase === 'PLAYING' &&
+            ((hud.clockmanTimeStopRemaining ?? 0) > 0 || Boolean(hud.sandboxTimeStopped))
               ? 'grayscale contrast-105'
               : ''
           }`}
@@ -695,8 +811,31 @@ export default function App() {
           onToggleMute={handleToggleMute}
         />
 
+        {phase === 'PLAYING' && isSandbox && (
+          <SandboxConsole
+            isOpen={sandboxConsoleOpen}
+            forceLandscape={forceLandscape}
+            timeStopped={Boolean(hud.sandboxTimeStopped)}
+            draftCommand={sandboxDraftCommand}
+            onDraftChange={setSandboxDraftCommand}
+            onToggleOpen={() => {
+              setSandboxConsoleOpen((prev) => {
+                const next = !prev;
+                if (next) engineRef.current?.clearInputs();
+                return next;
+              });
+            }}
+            onClose={() => setSandboxConsoleOpen(false)}
+            onOpenHelp={() => {
+              engineRef.current?.clearInputs();
+              setSandboxCommandsOpen(true);
+            }}
+            onRunCommand={handleRunSandboxCommand}
+          />
+        )}
+
         <BottomHud
-          charId={selectedChar}
+          charId={activeChar}
           hud={hud}
           forceLandscape={forceLandscape}
           onJoystickMove={(x, y) => engineRef.current?.setJoystick(x, y)}
@@ -730,6 +869,22 @@ export default function App() {
         onOpenAchievements={() => setAchievementsOpen(true)}
         onOpenSettings={handleOpenSettings}
         onOpenPvp={() => setPvpOpen(true)}
+        onOpenSandbox={startSandbox}
+        onOpenSandboxCommands={() => setSandboxCommandsOpen(true)}
+      />
+
+      <SandboxCommandsModal
+        isOpen={sandboxCommandsOpen}
+        onClose={() => setSandboxCommandsOpen(false)}
+        onSelectCommand={
+          phase === 'PLAYING' && isSandbox
+            ? (cmd) => {
+                engineRef.current?.clearInputs();
+                setSandboxDraftCommand(cmd);
+                setSandboxConsoleOpen(true);
+              }
+            : undefined
+        }
       />
 
       <SecretCodeModal

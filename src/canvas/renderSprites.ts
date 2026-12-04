@@ -5838,3 +5838,59 @@ export function drawClockShuriken(
 
   ctx.restore();
 }
+
+export function drawSandboxDummySprite(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  radius: number,
+  opts: { hitFlash?: number; time?: number; frozen?: boolean } = {}
+) {
+  const { hitFlash = 0, time = 0, frozen = false } = opts;
+  const sprite = getLoadedSprite('sandbox_dummy');
+
+  ctx.save();
+  ctx.translate(x, y);
+
+  // Subtle ground shadow
+  ctx.fillStyle = 'rgba(2, 6, 23, 0.5)';
+  ctx.beginPath();
+  ctx.ellipse(0, radius * 1.15, radius * 0.9, radius * 0.28, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (sprite) {
+    const targetH = radius * 2.75;
+    const scale = targetH / Math.max(1, sprite.height);
+    const drawW = sprite.width * scale;
+    const drawH = sprite.height * scale;
+    const img = hitFlash > 0 ? sprite.flashCanvas : sprite.canvas;
+    ctx.drawImage(img, -drawW * 0.5, -drawH * 0.52, drawW, drawH);
+  } else {
+    // Clean geometric fallback while image loads
+    ctx.fillStyle = hitFlash > 0 ? '#ffffff' : '#b8bdc4';
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, -radius * 0.72, radius * 0.34, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillRect(-radius * 0.42, -radius * 0.32, radius * 0.84, radius * 0.86);
+    ctx.strokeRect(-radius * 0.42, -radius * 0.32, radius * 0.84, radius * 0.86);
+    ctx.fillRect(-radius * 0.82, -radius * 0.32, radius * 0.38, radius * 0.78);
+    ctx.fillRect(radius * 0.44, -radius * 0.32, radius * 0.38, radius * 0.78);
+    ctx.fillRect(-radius * 0.42, radius * 0.56, radius * 0.4, radius * 0.68);
+    ctx.fillRect(radius * 0.02, radius * 0.56, radius * 0.4, radius * 0.68);
+  }
+
+  if (frozen) {
+    ctx.strokeStyle = '#fde047';
+    ctx.lineWidth = 3;
+    ctx.globalAlpha = 0.65 + Math.sin(time * 8) * 0.15;
+    ctx.setLineDash([8, 6]);
+    ctx.beginPath();
+    ctx.arc(0, 0, radius + 12, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  ctx.restore();
+}

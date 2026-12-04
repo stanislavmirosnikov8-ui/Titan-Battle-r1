@@ -67,6 +67,9 @@ export interface HudSnapshot {
   bruteAssistUsed?: boolean;
   clockmanTimeStopRemaining?: number;
   clockmanShurikenCount?: number;
+  isSandbox?: boolean;
+  sandboxTimeStopped?: boolean;
+  sandboxHasEnemy?: boolean;
   cutsceneActive?: boolean;
   damageDealt: number;
   elapsedSeconds: number;
