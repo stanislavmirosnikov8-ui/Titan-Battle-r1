@@ -1,0 +1,101 @@
+import React from 'react';
+import {
+  loadTvmanDamage,
+  isJuggernautKilledByTvman,
+  isTvmanAchievementUnlocked,
+} from '../utils/userProfile';
+
+interface AchievementsModalProps {
+  isOpen: boolean;
+  userId: string;
+  onClose: () => void;
+}
+
+export const AchievementsModal: React.FC<AchievementsModalProps> = ({
+  isOpen,
+  userId,
+  onClose,
+}) => {
+  if (!isOpen) return null;
+
+  const totalDamage = loadTvmanDamage(userId);
+  const juggKilled = isJuggernautKilledByTvman(userId);
+  const unlocked = isTvmanAchievementUnlocked(userId);
+  const progress = Math.min(6500, totalDamage);
+  const progressPercent = Math.min(100, (progress / 6500) * 100);
+
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+      <div className="relative max-w-md w-full bg-slate-900 border-2 border-purple-400 clip-chamfer p-5 text-center shadow-[6px_6px_0px_#020617]">
+        <div className="pointer-events-none absolute inset-0 bg-scanlines opacity-50" />
+        <div className="relative z-10">
+          <h2 className="font-display text-lg font-black text-purple-300 uppercase mb-4">
+            🏆 ДОСТИЖЕНИЯ
+          </h2>
+
+          <div className="bg-slate-950 border-2 border-slate-700 p-3.5 mb-4 text-left clip-chamfer-sm">
+            <div className="flex items-center justify-between mb-2">
+              <span className="font-display text-sm font-bold text-white">
+                ТВ Мастер
+              </span>
+              <span
+                className={`text-xs font-display px-2 py-0.5 clip-chamfer-sm font-black ${
+                  unlocked
+                    ? 'bg-emerald-500/20 border border-emerald-400 text-emerald-300'
+                    : 'bg-amber-500/20 border border-amber-400 text-amber-300'
+                }`}
+              >
+                {unlocked ? '✅ ПОЛУЧЕНО' : '🔒 НЕ ПОЛУЧЕНО'}
+              </span>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <p className="text-xs text-slate-300 mb-1.5">
+                  1. Нанести 6500 урона за Upgrade Titan TV Man
+                </p>
+                <div className="w-full bg-slate-800 h-3 border border-slate-600 rounded-none overflow-hidden relative">
+                  <div
+                    className="h-full bg-purple-500 transition-all duration-300"
+                    style={{ width: `${progressPercent}%` }}
+                  />
+                </div>
+                <div className="flex justify-between text-[11px] font-mono-num text-slate-400 mt-1">
+                  <span>{progress} / 6500 урона</span>
+                  <span>{Math.round(progressPercent)}%</span>
+                </div>
+              </div>
+
+              <div className="pt-2 border-t border-slate-800 flex items-center justify-between gap-2">
+                <span className="text-xs text-slate-300">
+                  2. Убить Astro Juggernaut за Upgrade Titan TV Man
+                </span>
+                <span
+                  className={`shrink-0 text-[11px] font-mono-num font-bold px-2 py-0.5 border ${
+                    juggKilled
+                      ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-300'
+                      : 'bg-slate-800 border-slate-600 text-slate-400'
+                  }`}
+                >
+                  {juggKilled ? '1 / 1 ✅' : '0 / 1'}
+                </span>
+              </div>
+            </div>
+
+            <div className="mt-3 pt-2 border-t border-slate-800 text-[11px] text-purple-300 font-medium">
+              Награда: открывает Injured Upgrade Titan TV Man (3500 🪙)
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            className="arcade-btn w-full py-2 bg-purple-600 hover:bg-purple-500 border-2 border-purple-300 text-white font-display text-xs font-black uppercase cursor-pointer clip-chamfer-sm"
+          >
+            ЗАКРЫТЬ
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
