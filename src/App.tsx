@@ -677,7 +677,11 @@ export default function App() {
             }
           }}
           onContextMenu={(e) => e.preventDefault()}
-          className={`block w-full h-full ${autoAim ? 'cursor-default' : 'cursor-crosshair'}`}
+          className={`block w-full h-full ${autoAim ? 'cursor-default' : 'cursor-crosshair'} ${
+            phase === 'PLAYING' && (hud.clockmanTimeStopRemaining ?? 0) > 0
+              ? 'grayscale contrast-105'
+              : ''
+          }`}
         />
 
         <TopHud

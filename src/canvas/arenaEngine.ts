@@ -2221,11 +2221,11 @@ export class ArenaEngine {
       const cannonAngle = this.autoAim ? Math.atan2(nearest.y - cannonPos.y, nearest.x - cannonPos.x) : aimAngle;
 
       if (slot === 0) {
-        // Тяжёлый удар - 100 урона [кд 2с]
+        // Тяжёлый удар - 250 урона [кд 1.7с]
         this.sfx.punch();
         this.pAttackKind = 'smash';
         this.pSwing = 1;
-        this.spawnMeleeSlash(aimAngle, 165, '#facc15', 100, 480, true);
+        this.spawnMeleeSlash(aimAngle, 165, '#facc15', 250, 480, true);
       } else if (slot === 1) {
         // Тайм стоп - 7 секунд заморозки, серый экран, игрок наносит -50% урона [кд 47с]
         this.sfx.clockmanTimeStop();
@@ -2252,7 +2252,7 @@ export class ArenaEngine {
           });
         }
       } else if (slot === 2) {
-        // Тайм-стоп бластер - 30 урона + заморозка цели на 3 секунды [кд 10с]
+        // Тайм-стоп бластер - 75 урона + заморозка цели на 3 секунды [кд 8.5с]
         this.sfx.clockmanSfx();
         this.pAttackKind = 'clock_yellow_blaster';
         this.pCastAnim = 1;
@@ -2263,7 +2263,7 @@ export class ArenaEngine {
           vx: Math.cos(cannonAngle) * 820,
           vy: Math.sin(cannonAngle) * 820,
           radius: 17,
-          damage: 30,
+          damage: 75,
           knockback: 180,
           color: '#facc15',
           coreColor: '#fef9c3',
@@ -2275,7 +2275,7 @@ export class ArenaEngine {
         });
         this.spawnBurst(cannonPos.x, cannonPos.y, '#fde047', 10);
       } else if (slot === 3) {
-        // Красный бластер - 60 урона [кд 4с]
+        // Красный бластер - 150 урона [кд 3.4с]
         this.sfx.clockmanSfx();
         this.pAttackKind = 'clock_red_blaster';
         this.pCastAnim = 1;
@@ -2286,7 +2286,7 @@ export class ArenaEngine {
           vx: Math.cos(cannonAngle) * 860,
           vy: Math.sin(cannonAngle) * 860,
           radius: 18,
-          damage: 60,
+          damage: 150,
           knockback: 320,
           color: '#ef4444',
           coreColor: '#fee2e2',
@@ -6888,8 +6888,8 @@ export class ArenaEngine {
             sh.y = target.y + Math.sin(sh.orbitAngle) * Math.min(20, target.radius * 0.38);
             sh.tickTimer -= dt;
             if (sh.tickTimer <= 0) {
-              sh.tickTimer = 0.25; // 1.75 * 4 = 7.0 dmg/sec per shuriken
-              this.damageTarget(target.key, 1.75, 0, 0, '#fbbf24');
+              sh.tickTimer = 0.25; // 4.375 * 4 = 17.5 dmg/sec per shuriken
+              this.damageTarget(target.key, 4.375, 0, 0, '#fbbf24');
             }
             const targetFrozen =
               this.pClockTimeStopTimer > 0 ||
@@ -7008,9 +7008,6 @@ export class ArenaEngine {
     const shakeY = (Math.random() - 0.5) * this.screenShake * 1.5;
 
     ctx.save();
-    if (this.pClockTimeStopTimer > 0) {
-      ctx.filter = 'grayscale(100%) contrast(1.06)';
-    }
     ctx.translate(offsetX + shakeX * scale, offsetY + shakeY * scale);
     ctx.scale(scale, scale);
 
@@ -7811,7 +7808,6 @@ export class ArenaEngine {
       ctx.restore();
     }
 
-    ctx.filter = 'none';
     ctx.restore();
 
     if (this.pClockTimeStopTimer > 0) {

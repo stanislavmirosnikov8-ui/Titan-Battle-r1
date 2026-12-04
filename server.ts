@@ -13,7 +13,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const GITHUB_APP_URL = 'https://stanislavmirosnikov8-ui.github.io/Titan-Battle-r1/';
-const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '9148755956:AAH6jduv9-PQjK0HZMlRteYvJ_DsgGfJzVk';
+const BOT_TOKEN = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
 const rawBotUrl = (process.env.BOT_WEBAPP_URL || GITHUB_APP_URL).trim();
 const APP_URL = rawBotUrl.startsWith('http') ? rawBotUrl : GITHUB_APP_URL;
 
