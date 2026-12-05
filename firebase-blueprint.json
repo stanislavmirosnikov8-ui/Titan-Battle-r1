@@ -1,0 +1,301 @@
+{
+  "entities": {
+    "PlayerProfile": {
+      "title": "PlayerProfile",
+      "description": "Persistent cloud save document for a verified player account, storing coins, unlocked characters, combat achievement progress, playtime, and deduplicated grant IDs.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the profile owner; must match document ID and request.auth.uid.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "linkedGameIds": {
+          "type": "array",
+          "description": "Bounded list (max 5) of Telegram or browser guest IDs linked to this cloud profile."
+        },
+        "coins": {
+          "type": "integer",
+          "description": "Total coin balance (0 to 1,000,000,000)."
+        },
+        "unlockedChars": {
+          "type": "array",
+          "description": "Bounded allowlisted list (2 to 16) of unlocked playable CharacterId strings."
+        },
+        "customNickname": {
+          "type": "string",
+          "description": "Optional custom display nickname shown in lobby and PvP.",
+          "minLength": 0,
+          "maxLength": 20
+        },
+        "tvmanDamage": {
+          "type": "integer",
+          "description": "Cumulative damage dealt as Upgrade Titan TV Man for the Injured TV Man achievement."
+        },
+        "juggernautKilledByTvman": {
+          "type": "boolean",
+          "description": "Whether the player defeated Astro Juggernaut as Upgrade Titan TV Man."
+        },
+        "tvmanAchievementUnlocked": {
+          "type": "boolean",
+          "description": "Whether the Injured Upgrade Titan TV Man achievement is completed."
+        },
+        "titanDamage": {
+          "type": "integer",
+          "description": "Cumulative damage dealt as Upgrade Titan Camera Man for the Мастер Камер achievement."
+        },
+        "juggernautKilledByTitan": {
+          "type": "boolean",
+          "description": "Whether the player defeated Astro Detainer as Upgrade Titan Camera Man."
+        },
+        "titanAchievementUnlocked": {
+          "type": "boolean",
+          "description": "Whether the Мастер Камер achievement is completed."
+        },
+        "playtimeSeconds": {
+          "type": "integer",
+          "description": "Cumulative active playtime in seconds (3600 unlocks Titan Clock Man)."
+        },
+        "claimedGrantIds": {
+          "type": "array",
+          "description": "Bounded list (max 100) of deduplicated grant/recovery IDs already claimed by this player."
+        },
+        "schemaVersion": {
+          "type": "integer",
+          "description": "Document schema version (1)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server creation timestamp validated against request.time."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-save timestamp validated against request.time."
+        }
+      },
+      "required": [
+        "ownerId",
+        "linkedGameIds",
+        "coins",
+        "unlockedChars",
+        "customNickname",
+        "tvmanDamage",
+        "juggernautKilledByTvman",
+        "tvmanAchievementUnlocked",
+        "titanDamage",
+        "juggernautKilledByTitan",
+        "titanAchievementUnlocked",
+        "playtimeSeconds",
+        "claimedGrantIds",
+        "schemaVersion",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RestoredSnapshot": {
+      "title": "RestoredSnapshot",
+      "description": "Admin-managed player progress recovery record storing pre-reset coins and units.",
+      "type": "object",
+      "properties": {
+        "recordKey": {
+          "type": "string",
+          "description": "Unique identifier matching the document ID.",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "targetGameId": {
+          "type": "string",
+          "description": "Target Telegram user ID or guest ID.",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "targetUsername": {
+          "type": "string",
+          "description": "Normalized lowercase Telegram username (or empty string for browser guests).",
+          "minLength": 0,
+          "maxLength": 32
+        },
+        "grantId": {
+          "type": "string",
+          "description": "Immutable deduplication ID preventing double-claiming.",
+          "minLength": 3,
+          "maxLength": 48,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "mode": {
+          "type": "string",
+          "description": "Recovery application mode: additive one-time grant or minimum floor snapshot.",
+          "enum": ["grant", "min_snapshot"]
+        },
+        "coins": {
+          "type": "integer",
+          "description": "Restored coin amount (0 to 1,000,000,000)."
+        },
+        "units": {
+          "type": "array",
+          "description": "Bounded allowlisted list (max 16) of CharacterId strings to unlock."
+        },
+        "createdBy": {
+          "type": "string",
+          "description": "UID of the verified admin who created this recovery record.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
+        }
+      },
+      "required": [
+        "recordKey",
+        "targetGameId",
+        "targetUsername",
+        "grantId",
+        "mode",
+        "coins",
+        "units",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminEntry": {
+      "title": "AdminEntry",
+      "description": "Trusted administrator directory record used by Firestore security rules for RBAC lookups.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the admin matching document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "role": {
+          "type": "string",
+          "description": "Explicit RBAC role string.",
+          "enum": ["admin"]
+        },
+        "createdBy": {
+          "type": "string",
+          "description": "UID of the bootstrapped admin who granted access.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server creation timestamp."
+        }
+      },
+      "required": ["uid", "role", "createdBy", "createdAt"]
+    },
+    "AdminServerBackup": {
+      "title": "AdminServerBackup",
+      "description": "Compact single-document backup of the server bot state (player profiles, pending /give grants, and Telegram username map) for 1-write save and 1-read recovery across server restarts.",
+      "type": "object",
+      "properties": {
+        "backupId": {
+          "type": "string",
+          "description": "Stable backup slot identifier matching document ID (e.g. server_state).",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "payloadJson": {
+          "type": "string",
+          "description": "Compact JSON snapshot containing profiles, pendingGrants, and usernameMap (capped at 400,000 chars).",
+          "minLength": 2,
+          "maxLength": 400000
+        },
+        "payloadHash": {
+          "type": "string",
+          "description": "SHA-256 hex digest of payloadJson used to skip redundant Firestore writes when unchanged.",
+          "minLength": 8,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]+$"
+        },
+        "playerCount": {
+          "type": "integer",
+          "description": "Number of player profiles captured in this snapshot."
+        },
+        "pendingGrantCount": {
+          "type": "integer",
+          "description": "Number of pending /give grant items captured in this snapshot."
+        },
+        "schemaVersion": {
+          "type": "integer",
+          "description": "Immutable backup schema version (1)."
+        },
+        "createdBy": {
+          "type": "string",
+          "description": "UID of the verified admin who created this backup document.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedBy": {
+          "type": "string",
+          "description": "UID of the verified admin who performed the latest update.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest backup write."
+        }
+      },
+      "required": [
+        "backupId",
+        "payloadJson",
+        "payloadHash",
+        "playerCount",
+        "pendingGrantCount",
+        "schemaVersion",
+        "createdBy",
+        "updatedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/PlayerProfile" },
+      "description": "Private owner-isolated cloud save profile for each authenticated player."
+    },
+    "/restoredSnapshots/{recordKey}": {
+      "schema": { "$ref": "#/entities/RestoredSnapshot" },
+      "description": "Admin-managed recovery snapshots storing pre-reset player balances and unlocked characters."
+    },
+    "/adminBackups/{backupId}": {
+      "schema": { "$ref": "#/entities/AdminServerBackup" },
+      "description": "Admin-only single-document snapshot storing server player profiles and pending /give grants."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminEntry" },
+      "description": "Trusted RBAC admin lookup documents managed exclusively by the bootstrapped owner."
+    }
+  }
+}

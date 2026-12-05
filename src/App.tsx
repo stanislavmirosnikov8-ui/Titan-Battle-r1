@@ -1,5 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { onAuthStateChanged, type User } from 'firebase/auth';
 import { SoundFX } from './audio/soundFx';
+import {
+  auth,
+  clearRemoteFloorCache,
+  isVerifiedAdminUser,
+  loadAdminServerBackupFromFirestore,
+  saveAdminServerBackupToFirestore,
+  saveFirestoreProfile,
+  signInWithGoogle,
+  signOutGoogle,
+  syncRestoredSnapshotsToFirestore,
+} from './firebase';
 import { ArenaEngine } from './canvas/arenaEngine';
 import { BottomHud } from './components/BottomHud';
 import { SelectionModal } from './components/SelectionModal';
@@ -34,6 +46,10 @@ import {
   loadUnlockedChars,
   syncFullProfile,
   saveProfileEverywhere,
+  apiUrl,
+  saveAllCloudsNow,
+  getProfileFingerprint,
+  isMeaningfulProfile,
   buildLocalProfileSnapshot,
   parseProgressCode,
   redeemGiftCode,
@@ -45,8 +61,29 @@ import {
   markDetainerKilledByTitan,
   isInjuredTitanAchievementUnlocked,
   unlockInjuredTitanAchievement,
+  SaveAllCloudsResult,
   UserProfile,
 } from './utils/userProfile';
+
+const MANUAL_SAVE_COOLDOWN_SECONDS = 30;
+const MANUAL_SAVE_STORAGE_KEY = 'titan_arena_last_manual_save_ms';
+const FIRESTORE_AUTO_INTERVAL_MS = 5 * 60 * 1000; // 5 minutes (only if dirty)
+const FIRESTORE_MIN_AUTO_GAP_MS = 60 * 1000; // at most 1 auto-write per 60s
+const FIRESTORE_DEBOUNCE_MS = 15 * 1000; // coalesce bursts into 1 write
+
+function readRemainingManualCooldown(): number {
+  try {
+    const raw = localStorage.getItem(MANUAL_SAVE_STORAGE_KEY);
+    if (!raw) return 0;
+    const lastMs = parseInt(raw, 10);
+    if (!Number.isFinite(lastMs)) return 0;
+    const elapsedSec = (Date.now() - lastMs) / 1000;
+    const rem = Math.ceil(MANUAL_SAVE_COOLDOWN_SECONDS - elapsedSec);
+    return rem > 0 ? Math.min(MANUAL_SAVE_COOLDOWN_SECONDS, rem) : 0;
+  } catch {
+    return 0;
+  }
+}
 
 function buildInitialHud(charId: CharacterId, enemyId: EnemyId): HudSnapshot {
   const hero = CHARACTERS[charId];
@@ -143,7 +180,19 @@ export default function App() {
   const [sandboxDraftCommand, setSandboxDraftCommand] = useState('');
   const [lastResult, setLastResult] = useState<BattleResult | null>(null);
   const [grantBanner, setGrantBanner] = useState<string | null>(null);
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(() => auth.currentUser);
+  const [firebaseAuthReady, setFirebaseAuthReady] = useState(false);
+  const [firebaseQuotaExceeded, setFirebaseQuotaExceeded] = useState(false);
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const [lastCloudSaveAt, setLastCloudSaveAt] = useState<number | null>(null);
+  const [manualSaveCooldown, setManualSaveCooldown] = useState<number>(() => readRemainingManualCooldown());
+  const [manualSaving, setManualSaving] = useState(false);
   const lastSyncRef = useRef<number>(0);
+  const hasInitialSyncCompletedRef = useRef(false);
+  const lastFirestoreFingerprintRef = useRef<string>('');
+  const lastFirestoreWriteAtRef = useRef<number>(0);
+  const firestoreDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const firebaseUserRef = useRef<User | null>(auth.currentUser);
   const unlockedCharsRef = useRef(unlockedChars);
   const [hud, setHud] = useState<HudSnapshot>(() => buildInitialHud('videotaper', 'gman4'));
 
@@ -152,6 +201,121 @@ export default function App() {
   useEffect(() => {
     unlockedCharsRef.current = unlockedChars;
   }, [unlockedChars]);
+
+  useEffect(() => {
+    firebaseUserRef.current = firebaseUser;
+  }, [firebaseUser]);
+
+  // Subscribe to Firebase Authentication state once
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (nextUser) => {
+      setFirebaseUser(nextUser);
+      firebaseUserRef.current = nextUser;
+      setFirebaseAuthReady(true);
+    });
+    return unsubscribe;
+  }, []);
+
+  // Tick down the 30-second cooldown for the manual "Сохранить всё" button only while active
+  useEffect(() => {
+    if (manualSaveCooldown <= 0) return;
+    const timer = setTimeout(() => {
+      setManualSaveCooldown(readRemainingManualCooldown());
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [manualSaveCooldown]);
+
+  // Quota-safe Firestore flush: skips if unauthenticated, not initialized, unchanged (fingerprint match), or empty
+  const flushFirestoreIfDirty = useCallback(
+    async (minGapMs: number = FIRESTORE_MIN_AUTO_GAP_MS): Promise<boolean> => {
+      const fbUser = firebaseUserRef.current;
+      if (!fbUser || !fbUser.emailVerified || !hasInitialSyncCompletedRef.current) {
+        return false;
+      }
+      const now = Date.now();
+      if (minGapMs > 0 && now - lastFirestoreWriteAtRef.current < minGapMs) {
+        return false;
+      }
+      const snapshot = buildLocalProfileSnapshot(userProfile.id);
+      if (!isMeaningfulProfile(snapshot)) {
+        return false;
+      }
+      const fp = getProfileFingerprint(snapshot, 60);
+      if (fp === lastFirestoreFingerprintRef.current) {
+        setHasUnsavedChanges(false);
+        return false;
+      }
+      lastFirestoreWriteAtRef.current = now;
+      const res = await saveFirestoreProfile(fbUser.uid, userProfile.id, {
+        coins: snapshot.coins,
+        unlockedChars: snapshot.unlockedChars,
+        customNickname: snapshot.customNickname,
+        tvmanDamage: snapshot.tvmanDamage,
+        juggernautKilledByTvman: snapshot.juggernautKilledByTvman,
+        tvmanAchievementUnlocked: snapshot.tvmanAchievementUnlocked,
+        titanDamage: snapshot.titanDamage,
+        juggernautKilledByTitan: snapshot.juggernautKilledByTitan,
+        titanAchievementUnlocked: snapshot.titanAchievementUnlocked,
+        playtimeSeconds: snapshot.playtimeSeconds || 0,
+        claimedGrantIds: snapshot.claimedGrantIds || [],
+      });
+      if (res.ok) {
+        lastFirestoreFingerprintRef.current = fp;
+        setHasUnsavedChanges(false);
+        setLastCloudSaveAt(Date.now());
+        setFirebaseQuotaExceeded(false);
+        return true;
+      }
+      if (res.quotaExceeded) {
+        setFirebaseQuotaExceeded(true);
+      }
+      return false;
+    },
+    [userProfile.id]
+  );
+
+  // Coalesce milestone changes into a single delayed Firestore write instead of writing on every action
+  const scheduleFirestoreAutoSave = useCallback(() => {
+    setHasUnsavedChanges(true);
+    const fbUser = firebaseUserRef.current;
+    if (!fbUser || !fbUser.emailVerified || !hasInitialSyncCompletedRef.current) return;
+    if (firestoreDebounceRef.current) {
+      clearTimeout(firestoreDebounceRef.current);
+    }
+    const elapsed = Date.now() - lastFirestoreWriteAtRef.current;
+    const waitMs = Math.max(FIRESTORE_DEBOUNCE_MS, FIRESTORE_MIN_AUTO_GAP_MS - elapsed);
+    firestoreDebounceRef.current = setTimeout(() => {
+      firestoreDebounceRef.current = null;
+      void flushFirestoreIfDirty(FIRESTORE_MIN_AUTO_GAP_MS);
+    }, waitMs);
+  }, [flushFirestoreIfDirty]);
+
+  useEffect(() => {
+    return () => {
+      if (firestoreDebounceRef.current) {
+        clearTimeout(firestoreDebounceRef.current);
+      }
+    };
+  }, []);
+
+  // Periodic background flush every 5 minutes — performs 0 writes if nothing changed
+  useEffect(() => {
+    const interval = setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      void flushFirestoreIfDirty(FIRESTORE_MIN_AUTO_GAP_MS);
+    }, FIRESTORE_AUTO_INTERVAL_MS);
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        void flushFirestoreIfDirty(90_000);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [flushFirestoreIfDirty]);
 
   const awardVictoryCoinRef = useRef<(enemyId?: EnemyId) => void>(() => {});
 
@@ -166,6 +330,7 @@ export default function App() {
         unlockedChars,
         updatedAt: Date.now(),
       });
+      setHasUnsavedChanges(true);
       return next;
     });
   }, [userProfile.id, unlockedChars]);
@@ -194,12 +359,13 @@ export default function App() {
             unlockedChars: nextUnlocked,
             updatedAt: Date.now(),
           });
+          scheduleFirestoreAutoSave();
           return nextUnlocked;
         });
         return next;
       });
     }
-  }, [coins, userProfile.id, unlockedChars]);
+  }, [coins, userProfile.id, unlockedChars, scheduleFirestoreAutoSave]);
 
   const handleAddBonusCoins = useCallback((amount: number) => {
     setCoins((prev) => {
@@ -211,19 +377,31 @@ export default function App() {
         unlockedChars,
         updatedAt: Date.now(),
       });
+      scheduleFirestoreAutoSave();
       return next;
     });
-  }, [userProfile.id, unlockedChars]);
+  }, [userProfile.id, unlockedChars, scheduleFirestoreAutoSave]);
 
-  // Synchronize profile (coins, characters, achievements, nickname, playtime) and claim /give grants
+  // Synchronize profile (localStorage + Telegram Cloud + server + Firestore if signed in) and apply one-time recovery/grants
   const runProfileSync = useCallback((force: boolean = false) => {
     const now = Date.now();
     if (!force && now - lastSyncRef.current < 4000) return;
     lastSyncRef.current = now;
-    syncFullProfile(userProfile.id, userProfile.username).then((synced) => {
+    const fbUid = firebaseUserRef.current?.emailVerified ? firebaseUserRef.current.uid : null;
+    syncFullProfile(userProfile.id, userProfile.username, fbUid).then((synced) => {
+      hasInitialSyncCompletedRef.current = true;
       setCoins(synced.coins);
       setPlaytimeSeconds(synced.playtimeSeconds || 0);
       setUnlockedChars(synced.unlockedChars);
+      if (synced.firestoreSynced) {
+        lastFirestoreFingerprintRef.current = getProfileFingerprint(synced, 60);
+        lastFirestoreWriteAtRef.current = Date.now();
+        setHasUnsavedChanges(false);
+        setLastCloudSaveAt(Date.now());
+      }
+      if (synced.quotaExceeded) {
+        setFirebaseQuotaExceeded(true);
+      }
       if (synced.customNickname) {
         setCustomNicknameState(synced.customNickname);
         setUserProfile(getUserProfile());
@@ -244,18 +422,25 @@ export default function App() {
           parts.push(names.join(', '));
         }
         if (parts.length > 0) {
-          setGrantBanner(`🎁 Выдано от @perezC4el: ${parts.join(' · ')}`);
-          setTimeout(() => setGrantBanner(null), 6000);
+          const isRestore = (synced.claimedGrant.ids ?? []).some((id) => id.startsWith('restore_'));
+          setGrantBanner(
+            isRestore
+              ? `♻️ Прогресс восстановлен: ${parts.join(' · ')}`
+              : `🎁 Выдано от @perezC4el: ${parts.join(' · ')}`
+          );
+          setTimeout(() => setGrantBanner(null), 7000);
         }
       }
     });
   }, [userProfile.id, userProfile.username]);
 
+  // Run one-time sync when auth state resolves or user signs into Google
   useEffect(() => {
+    if (!firebaseAuthReady) return;
     runProfileSync(true);
-  }, [runProfileSync]);
+  }, [firebaseAuthReady, firebaseUser?.uid, runProfileSync]);
 
-  // Track active in-game playtime every second and unlock Titan Clock Man at 1 hour (3600s)
+  // Track active in-game playtime locally every second; NEVER write to clouds before initial sync completes
   useEffect(() => {
     const interval = setInterval(() => {
       if (document.visibilityState !== 'visible') return;
@@ -275,23 +460,28 @@ export default function App() {
               playtimeSeconds: next,
               updatedAt: Date.now(),
             });
+            scheduleFirestoreAutoSave();
             return updated;
           });
           setGrantBanner('⏳ 1 час в игре! Titan Clock Man разблокирован!');
           setTimeout(() => setGrantBanner(null), 6500);
-        } else if (next % 30 === 0) {
+        } else if (next % 120 === 0 && hasInitialSyncCompletedRef.current) {
+          // Only sync playtime to TG/server every 2 minutes (and NEVER spam Firestore here)
           const snapshot = buildLocalProfileSnapshot(userProfile.id);
-          saveProfileEverywhere(userProfile.id, {
-            ...snapshot,
-            playtimeSeconds: next,
-            updatedAt: Date.now(),
-          });
+          if (isMeaningfulProfile(snapshot)) {
+            saveProfileEverywhere(userProfile.id, {
+              ...snapshot,
+              playtimeSeconds: next,
+              updatedAt: Date.now(),
+            });
+            setHasUnsavedChanges(true);
+          }
         }
         return next;
       });
     }, 1000);
     return () => clearInterval(interval);
-  }, [userProfile.id]);
+  }, [userProfile.id, scheduleFirestoreAutoSave]);
 
   useEffect(() => {
     if (phase !== 'MENU') return;
@@ -745,6 +935,255 @@ export default function App() {
     return true;
   }, [userProfile.id, coins, unlockedChars, handleRedeemGiftCode]);
 
+  const handleUnlockAllWithCode = useCallback(
+    async (rawCode: string): Promise<boolean> => {
+      if (rawCode.trim() !== '772171319') return false;
+      const allUnlocked: Record<string, boolean> = { ...unlockedChars };
+      for (const id of Object.keys(CHARACTERS)) {
+        allUnlocked[id] = true;
+      }
+      const nextCoins = Math.min(1_000_000_000, coins + 100_000);
+      const currentSnapshot = buildLocalProfileSnapshot(userProfile.id);
+      const nextProfile = {
+        ...currentSnapshot,
+        coins: nextCoins,
+        unlockedChars: allUnlocked,
+        updatedAt: Date.now(),
+      };
+      await saveProfileEverywhere(userProfile.id, nextProfile, true);
+      setCoins(nextCoins);
+      setUnlockedChars(allUnlocked);
+      scheduleFirestoreAutoSave();
+      setGrantBanner('🎁 Получено: +100 000 🪙 и все персонажи!');
+      setTimeout(() => setGrantBanner(null), 5000);
+      return true;
+    },
+    [userProfile.id, coins, unlockedChars, scheduleFirestoreAutoSave]
+  );
+
+  // Manual "Сохранить всё" button in Settings — strictly rate-limited to once every 30 seconds
+  const handleManualSaveAll = useCallback(async (): Promise<SaveAllCloudsResult | null> => {
+    const rem = readRemainingManualCooldown();
+    if (rem > 0) {
+      setManualSaveCooldown(rem);
+      return null;
+    }
+    if (manualSaving) return null;
+    setManualSaving(true);
+    try {
+      const now = Date.now();
+      try {
+        localStorage.setItem(MANUAL_SAVE_STORAGE_KEY, String(now));
+      } catch {}
+      setManualSaveCooldown(MANUAL_SAVE_COOLDOWN_SECONDS);
+
+      const snapshot = buildLocalProfileSnapshot(userProfile.id);
+      const mergedSnapshot = {
+        ...snapshot,
+        coins,
+        unlockedChars: { videotaper: true, brute: true, ...unlockedChars },
+        playtimeSeconds: Math.max(snapshot.playtimeSeconds || 0, playtimeSeconds),
+        updatedAt: now,
+      };
+      const fbUid = firebaseUserRef.current?.emailVerified ? firebaseUserRef.current.uid : null;
+      const result = await saveAllCloudsNow(userProfile.id, mergedSnapshot, fbUid);
+      if (result.firestoreSaved) {
+        lastFirestoreFingerprintRef.current = getProfileFingerprint(mergedSnapshot, 60);
+        lastFirestoreWriteAtRef.current = now;
+        setHasUnsavedChanges(false);
+        setFirebaseQuotaExceeded(false);
+      } else if (!fbUid && (result.telegramSaved || result.serverSaved)) {
+        setHasUnsavedChanges(false);
+      }
+      if (result.quotaExceeded) {
+        setFirebaseQuotaExceeded(true);
+      }
+      setLastCloudSaveAt(now);
+      return result;
+    } finally {
+      setManualSaving(false);
+    }
+  }, [manualSaving, userProfile.id, coins, unlockedChars, playtimeSeconds]);
+
+  const handleGoogleSignIn = useCallback(async (): Promise<{ ok: boolean; error?: string }> => {
+    try {
+      await signInWithGoogle();
+      return { ok: true };
+    } catch (err) {
+      const code = (err as { code?: string })?.code || '';
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        return { ok: false, error: 'Вход отменён.' };
+      }
+      if (code === 'auth/popup-blocked') {
+        return { ok: false, error: 'Всплывающее окно заблокировано браузером.' };
+      }
+      return {
+        ok: false,
+        error: 'Не удалось войти через Google (встроенный браузер Telegram может блокировать вход — откройте в обычном браузере).',
+      };
+    }
+  }, []);
+
+  const handleGoogleSignOut = useCallback(async () => {
+    const prevUid = firebaseUserRef.current?.uid;
+    await signOutGoogle();
+    clearRemoteFloorCache(prevUid);
+    lastFirestoreFingerprintRef.current = '';
+  }, []);
+
+  const adminAutoSyncedUidRef = useRef<string>('');
+  const lastAdminBackupAtRef = useRef<number>(0);
+
+  const handleAdminSyncRestored = useCallback(async () => {
+    const res = await syncRestoredSnapshotsToFirestore();
+    if (res.quotaExceeded) {
+      setFirebaseQuotaExceeded(true);
+    }
+    return res;
+  }, []);
+
+  const handleAdminBackupServer = useCallback(async (isAuto: boolean = false): Promise<{
+    ok: boolean;
+    skipped?: boolean;
+    playerCount?: number;
+    pendingGrantCount?: number;
+    errorMessage?: string;
+  }> => {
+    const user = firebaseUserRef.current;
+    if (!isVerifiedAdminUser(user) || !user) {
+      return { ok: false, errorMessage: 'Доступно только администратору.' };
+    }
+    const now = Date.now();
+    if (!isAuto && now - lastAdminBackupAtRef.current < 30_000) {
+      const waitSec = Math.ceil((30_000 - (now - lastAdminBackupAtRef.current)) / 1000);
+      return { ok: false, errorMessage: `Подождите ${waitSec}с перед следующим бэкапом.` };
+    }
+    try {
+      const idToken = await user.getIdToken();
+      const resp = await fetch(apiUrl('/api/admin/server-backup'), {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${idToken}` },
+        signal: AbortSignal.timeout(8000),
+      });
+      const data = await resp.json().catch(() => null);
+      if (!resp.ok || !data?.payloadJson || !data?.payloadHash) {
+        return { ok: false, errorMessage: data?.error || 'Не удалось получить снимок сервера.' };
+      }
+      const saved = await saveAdminServerBackupToFirestore({
+        payloadJson: data.payloadJson,
+        payloadHash: data.payloadHash,
+        playerCount: Number(data.playerCount) || 0,
+        pendingGrantCount: Number(data.pendingGrantCount) || 0,
+      });
+      if (saved.quotaExceeded) {
+        setFirebaseQuotaExceeded(true);
+      }
+      if (!saved.ok) {
+        return { ok: false, errorMessage: saved.errorMessage || 'Ошибка записи в Firestore.' };
+      }
+      if (!saved.skipped) {
+        lastAdminBackupAtRef.current = Date.now();
+      }
+      return {
+        ok: true,
+        skipped: saved.skipped,
+        playerCount: Number(data.playerCount) || 0,
+        pendingGrantCount: Number(data.pendingGrantCount) || 0,
+      };
+    } catch {
+      return { ok: false, errorMessage: 'Сервер недоступен для чтения снимка.' };
+    }
+  }, []);
+
+  const handleAdminRestoreServer = useCallback(async (): Promise<{
+    ok: boolean;
+    empty?: boolean;
+    addedPlayers?: number;
+    updatedPlayers?: number;
+    addedGrants?: number;
+    totalPlayers?: number;
+    totalPendingGrants?: number;
+    errorMessage?: string;
+  }> => {
+    const user = firebaseUserRef.current;
+    if (!isVerifiedAdminUser(user) || !user) {
+      return { ok: false, errorMessage: 'Доступно только администратору.' };
+    }
+    const loaded = await loadAdminServerBackupFromFirestore();
+    if (loaded.quotaExceeded) {
+      setFirebaseQuotaExceeded(true);
+    }
+    if (loaded.status === 'empty') {
+      return { ok: true, empty: true };
+    }
+    if (loaded.status !== 'ok' || !loaded.backup) {
+      return { ok: false, errorMessage: loaded.errorMessage || 'Не удалось загрузить бэкап.' };
+    }
+    try {
+      const idToken = await user.getIdToken();
+      const resp = await fetch(apiUrl('/api/admin/server-restore'), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({ payloadJson: loaded.backup.payloadJson }),
+        signal: AbortSignal.timeout(10000),
+      });
+      const data = await resp.json().catch(() => null);
+      if (!resp.ok || !data?.ok) {
+        return { ok: false, errorMessage: data?.error || 'Не удалось применить бэкап на сервере.' };
+      }
+      return {
+        ok: true,
+        addedPlayers: Number(data.addedPlayers) || 0,
+        updatedPlayers: Number(data.updatedPlayers) || 0,
+        addedGrants: Number(data.addedGrants) || 0,
+        totalPlayers: Number(data.totalPlayers) || 0,
+        totalPendingGrants: Number(data.totalPendingGrants) || 0,
+      };
+    } catch {
+      return { ok: false, errorMessage: 'Сервер недоступен для восстановления.' };
+    }
+  }, []);
+
+  // Admin-only quota-safe lifecycle: 1-read auto-restore on sign-in + 10-min hash-checked 1-write backup
+  useEffect(() => {
+    if (!firebaseAuthReady || !isVerifiedAdminUser(firebaseUser) || !firebaseUser) {
+      return;
+    }
+    let cancelled = false;
+    if (adminAutoSyncedUidRef.current !== firebaseUser.uid) {
+      adminAutoSyncedUidRef.current = firebaseUser.uid;
+      void (async () => {
+        const res = await handleAdminRestoreServer();
+        if (cancelled) return;
+        if (res.ok && res.empty) {
+          await handleAdminBackupServer(true);
+          return;
+        }
+        if (res.ok && ((res.addedPlayers || 0) > 0 || (res.updatedPlayers || 0) > 0 || (res.addedGrants || 0) > 0)) {
+          const parts: string[] = [];
+          if ((res.addedPlayers || 0) > 0) parts.push(`+${res.addedPlayers} игр.`);
+          if ((res.updatedPlayers || 0) > 0) parts.push(`обн. ${res.updatedPlayers} игр.`);
+          if ((res.addedGrants || 0) > 0) parts.push(`+${res.addedGrants} /give`);
+          setGrantBanner(`♻️ База бота восстановлена из облака (${parts.join(', ')})`);
+          setTimeout(() => setGrantBanner(null), 6000);
+        }
+      })();
+    }
+
+    const interval = setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      void handleAdminBackupServer(true);
+    }, 10 * 60 * 1000);
+
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, [firebaseAuthReady, firebaseUser, handleAdminRestoreServer, handleAdminBackupServer]);
+
   const handleOpenSettings = useCallback(() => {
     setSettingsOpen(true);
   }, []);
@@ -1005,6 +1444,14 @@ export default function App() {
         userId={userProfile.id}
         isTelegram={userProfile.isTelegram}
         cloudAvailable={userProfile.cloudAvailable}
+        firebaseUserEmail={firebaseUser?.email ?? null}
+        firebaseEmailVerified={Boolean(firebaseUser?.emailVerified)}
+        isFirebaseAdmin={isVerifiedAdminUser(firebaseUser)}
+        firebaseQuotaExceeded={firebaseQuotaExceeded}
+        hasUnsavedChanges={hasUnsavedChanges}
+        lastCloudSaveAt={lastCloudSaveAt}
+        manualSaveCooldown={manualSaveCooldown}
+        manualSaving={manualSaving}
         onClose={() => setSettingsOpen(false)}
         onToggleMute={handleToggleMute}
         onToggleArticulatedKnees={handleToggleArticulatedKnees}
@@ -1015,6 +1462,13 @@ export default function App() {
         onToggleClockmanSkipFar={handleToggleClockmanSkipFar}
         onSaveNickname={handleSaveNickname}
         onImportProgressCode={handleImportProgressCode}
+        onUnlockAllWithCode={handleUnlockAllWithCode}
+        onManualSaveAll={handleManualSaveAll}
+        onGoogleSignIn={handleGoogleSignIn}
+        onGoogleSignOut={handleGoogleSignOut}
+        onAdminSyncRestored={handleAdminSyncRestored}
+        onAdminBackupServer={() => handleAdminBackupServer(false)}
+        onAdminRestoreServer={handleAdminRestoreServer}
       />
 
       {grantBanner && (

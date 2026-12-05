@@ -1,0 +1,396 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Hardened Global Primitives ---
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'banperikbanper@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() ||
+        (isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidShortId(id, minLen, maxLen) {
+      return id is string && id.size() >= minLen && id.size() <= maxLen && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isNonNegInt(val, maxVal) {
+      return val is int && val >= 0 && val <= maxVal;
+    }
+
+    function isValidCharacterList(listVal, minLen) {
+      return listVal is list &&
+        listVal.size() >= minLen &&
+        listVal.size() <= 16 &&
+        listVal.hasOnly([
+          'videotaper',
+          'brute',
+          'titan',
+          'pcman',
+          'executioner',
+          'tvman',
+          'speakerman',
+          'injured_tvman',
+          'clockman',
+          'injured_titan'
+        ]);
+    }
+
+    function isValidBoundedStringList(listVal, maxItems, maxItemLen) {
+      return listVal is list &&
+        listVal.size() <= maxItems &&
+        (listVal.size() == 0 || (listVal[0] is string && listVal[0].size() >= 1 && listVal[0].size() <= maxItemLen));
+    }
+
+    // --- Entity Validation Blueprints (Anti-Update-Gap) ---
+    function isValidPlayerProfile(data, targetUserId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'linkedGameIds',
+          'coins',
+          'unlockedChars',
+          'customNickname',
+          'tvmanDamage',
+          'juggernautKilledByTvman',
+          'tvmanAchievementUnlocked',
+          'titanDamage',
+          'juggernautKilledByTitan',
+          'titanAchievementUnlocked',
+          'playtimeSeconds',
+          'claimedGrantIds',
+          'schemaVersion',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId',
+          'linkedGameIds',
+          'coins',
+          'unlockedChars',
+          'customNickname',
+          'tvmanDamage',
+          'juggernautKilledByTvman',
+          'tvmanAchievementUnlocked',
+          'titanDamage',
+          'juggernautKilledByTitan',
+          'titanAchievementUnlocked',
+          'playtimeSeconds',
+          'claimedGrantIds',
+          'schemaVersion',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == targetUserId &&
+        isValidBoundedStringList(data.linkedGameIds, 5, 64) &&
+        isNonNegInt(data.coins, 1000000000) &&
+        isValidCharacterList(data.unlockedChars, 2) &&
+        data.unlockedChars.hasAll(['videotaper', 'brute']) &&
+        data.customNickname is string &&
+        data.customNickname.size() <= 20 &&
+        isNonNegInt(data.tvmanDamage, 1000000000) &&
+        data.juggernautKilledByTvman is bool &&
+        data.tvmanAchievementUnlocked is bool &&
+        isNonNegInt(data.titanDamage, 1000000000) &&
+        data.juggernautKilledByTitan is bool &&
+        data.titanAchievementUnlocked is bool &&
+        isNonNegInt(data.playtimeSeconds, 1000000000) &&
+        isValidBoundedStringList(data.claimedGrantIds, 100, 48) &&
+        data.schemaVersion is int &&
+        data.schemaVersion == 1 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRestoredSnapshot(data, targetKey) {
+      return data.keys().hasAll([
+          'recordKey',
+          'targetGameId',
+          'targetUsername',
+          'grantId',
+          'mode',
+          'coins',
+          'units',
+          'createdBy',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'recordKey',
+          'targetGameId',
+          'targetUsername',
+          'grantId',
+          'mode',
+          'coins',
+          'units',
+          'createdBy',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidShortId(data.recordKey, 3, 64) &&
+        data.recordKey == targetKey &&
+        isValidShortId(data.targetGameId, 1, 64) &&
+        data.targetUsername is string &&
+        data.targetUsername.size() <= 32 &&
+        isValidShortId(data.grantId, 3, 48) &&
+        data.mode is string &&
+        data.mode.size() <= 16 &&
+        (data.mode == 'grant' || data.mode == 'min_snapshot') &&
+        isNonNegInt(data.coins, 1000000000) &&
+        isValidCharacterList(data.units, 0) &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminEntry(data, targetUid) {
+      return data.keys().hasAll(['uid', 'role', 'createdBy', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'role', 'createdBy', 'createdAt']) &&
+        isValidId(data.uid) &&
+        data.uid == targetUid &&
+        data.role is string &&
+        data.role.size() == 5 &&
+        data.role == 'admin' &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidAdminServerBackup(data, targetBackupId) {
+      return data.keys().hasAll([
+          'backupId',
+          'payloadJson',
+          'payloadHash',
+          'playerCount',
+          'pendingGrantCount',
+          'schemaVersion',
+          'createdBy',
+          'updatedBy',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'backupId',
+          'payloadJson',
+          'payloadHash',
+          'playerCount',
+          'pendingGrantCount',
+          'schemaVersion',
+          'createdBy',
+          'updatedBy',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidShortId(data.backupId, 3, 64) &&
+        data.backupId == targetBackupId &&
+        data.payloadJson is string &&
+        data.payloadJson.size() >= 2 &&
+        data.payloadJson.size() <= 400000 &&
+        data.payloadHash is string &&
+        data.payloadHash.size() >= 8 &&
+        data.payloadHash.size() <= 64 &&
+        data.payloadHash.matches('^[a-f0-9]+$') &&
+        isNonNegInt(data.playerCount, 100000) &&
+        isNonNegInt(data.pendingGrantCount, 100000) &&
+        data.schemaVersion is int &&
+        data.schemaVersion == 1 &&
+        isValidId(data.createdBy) &&
+        isValidId(data.updatedBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // --- Collection: /users/{userId} ---
+    match /users/{userId} {
+      allow get: if isVerifiedUser() &&
+        isValidId(userId) &&
+        (request.auth.uid == userId || isAdmin());
+
+      allow list: if isVerifiedUser() &&
+        (resource.data.ownerId == request.auth.uid || isAdmin());
+
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        isValidPlayerProfile(incoming(), userId) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidPlayerProfile(incoming(), userId) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().schemaVersion == existing().schemaVersion &&
+        incoming().updatedAt == request.time &&
+        (
+          // Action 1: Owner saves game progress (monotonic cumulative stats & achievements)
+          (
+            request.auth.uid == userId &&
+            incoming().ownerId == request.auth.uid &&
+            incoming().tvmanDamage >= existing().tvmanDamage &&
+            incoming().titanDamage >= existing().titanDamage &&
+            incoming().playtimeSeconds >= existing().playtimeSeconds &&
+            (!existing().juggernautKilledByTvman || incoming().juggernautKilledByTvman) &&
+            (!existing().tvmanAchievementUnlocked || incoming().tvmanAchievementUnlocked) &&
+            (!existing().juggernautKilledByTitan || incoming().juggernautKilledByTitan) &&
+            (!existing().titanAchievementUnlocked || incoming().titanAchievementUnlocked) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'linkedGameIds',
+              'coins',
+              'unlockedChars',
+              'customNickname',
+              'tvmanDamage',
+              'juggernautKilledByTvman',
+              'tvmanAchievementUnlocked',
+              'titanDamage',
+              'juggernautKilledByTitan',
+              'titanAchievementUnlocked',
+              'playtimeSeconds',
+              'claimedGrantIds',
+              'updatedAt'
+            ])
+          ) ||
+          // Action 2: Verified Admin restores or adjusts player save
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'linkedGameIds',
+              'coins',
+              'unlockedChars',
+              'customNickname',
+              'tvmanDamage',
+              'juggernautKilledByTvman',
+              'tvmanAchievementUnlocked',
+              'titanDamage',
+              'juggernautKilledByTitan',
+              'titanAchievementUnlocked',
+              'playtimeSeconds',
+              'claimedGrantIds',
+              'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isVerifiedUser() && isValidId(userId) && isAdmin();
+    }
+
+    // --- Collection: /restoredSnapshots/{recordKey} ---
+    match /restoredSnapshots/{recordKey} {
+      allow get: if isVerifiedUser() && isValidShortId(recordKey, 3, 64) && isAdmin();
+
+      allow list: if isVerifiedUser() && isAdmin() && resource.data.recordKey is string;
+
+      allow create: if isVerifiedUser() &&
+        isValidShortId(recordKey, 3, 64) &&
+        isValidRestoredSnapshot(incoming(), recordKey) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+
+      allow update: if isVerifiedUser() &&
+        isValidShortId(recordKey, 3, 64) &&
+        isValidRestoredSnapshot(incoming(), recordKey) &&
+        incoming().recordKey == existing().recordKey &&
+        incoming().grantId == existing().grantId &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'targetGameId',
+          'targetUsername',
+          'mode',
+          'coins',
+          'units',
+          'updatedAt'
+        ]) &&
+        isAdmin();
+
+      allow delete: if isVerifiedUser() && isValidShortId(recordKey, 3, 64) && isAdmin();
+    }
+
+    // --- Collection: /adminBackups/{backupId} ---
+    match /adminBackups/{backupId} {
+      allow get: if isVerifiedUser() && isValidShortId(backupId, 3, 64) && isAdmin();
+
+      allow list: if isVerifiedUser() && isAdmin() && resource.data.backupId is string;
+
+      allow create: if isVerifiedUser() &&
+        isValidShortId(backupId, 3, 64) &&
+        isValidAdminServerBackup(incoming(), backupId) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+
+      allow update: if isVerifiedUser() &&
+        isValidShortId(backupId, 3, 64) &&
+        isValidAdminServerBackup(incoming(), backupId) &&
+        incoming().backupId == existing().backupId &&
+        incoming().schemaVersion == existing().schemaVersion &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'payloadJson',
+          'payloadHash',
+          'playerCount',
+          'pendingGrantCount',
+          'updatedBy',
+          'updatedAt'
+        ]) &&
+        isAdmin();
+
+      allow delete: if isVerifiedUser() && isValidShortId(backupId, 3, 64) && isAdmin();
+    }
+
+    // --- Collection: /admins/{adminUid} ---
+    match /admins/{adminUid} {
+      allow get: if isVerifiedUser() &&
+        isValidId(adminUid) &&
+        (request.auth.uid == adminUid || isBootstrappedAdmin());
+
+      allow list: if isBootstrappedAdmin() && resource.data.role == 'admin';
+
+      allow create: if isBootstrappedAdmin() &&
+        isValidId(adminUid) &&
+        isValidAdminEntry(incoming(), adminUid) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time;
+
+      allow update: if false;
+
+      allow delete: if isBootstrappedAdmin() && isValidId(adminUid);
+    }
+  }
+}

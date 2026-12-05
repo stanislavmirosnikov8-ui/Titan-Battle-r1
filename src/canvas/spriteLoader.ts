@@ -406,25 +406,159 @@ function processImageToSprite(img: HTMLImageElement, bgMode: 'white' | 'black' |
   };
 }
 
+const SPRITE_FALLBACKS: Partial<Record<SpriteKey, SpriteKey[]>> = {
+  injured_titan: ['titan_battle', 'titan'],
+  titan_battle: ['titan'],
+  injured_tvman: ['tvman'],
+  gman4_old: ['gman4'],
+  astroufo_broken: ['astroufo'],
+};
+
+const MAX_CONCURRENT_LOADS = 6;
+const RETRY_DELAYS_MS = [700, 1800, 3500];
+const RECOVERY_COOLDOWN_MS = 60_000;
+
+const inFlight = new Set<SpriteKey>();
+const failedAt = new Map<SpriteKey, number>();
+const hadFailed = new Set<SpriteKey>();
+const pendingQueue: SpriteKey[] = [];
+const queuedSet = new Set<SpriteKey>();
+let activeLoads = 0;
+let onlineListenerBound = false;
+
+function buildCandidateUrl(baseUrl: string, attempt: number): string {
+  if (attempt === 0) return baseUrl;
+  const altUrl =
+    attempt === 1 && baseUrl.startsWith('./')
+      ? `/${baseUrl.slice(2)}`
+      : baseUrl;
+  const sep = altUrl.includes('?') ? '&' : '?';
+  return `${altUrl}${sep}r=${attempt}`;
+}
+
+function enqueueSpriteLoad(id: SpriteKey) {
+  if (cache.has(id) || inFlight.has(id) || queuedSet.has(id)) return;
+  if (!SPRITE_URLS[id]) return;
+  queuedSet.add(id);
+  pendingQueue.push(id);
+  drainLoadQueue();
+}
+
+function startSpriteAttempt(id: SpriteKey, attempt: number) {
+  const baseUrl = SPRITE_URLS[id];
+  if (!baseUrl || cache.has(id)) return;
+
+  inFlight.add(id);
+  activeLoads++;
+
+  const img = new Image();
+  img.decoding = 'async';
+
+  const finishSlot = () => {
+    activeLoads = Math.max(0, activeLoads - 1);
+    drainLoadQueue();
+  };
+
+  img.onload = () => {
+    inFlight.delete(id);
+    if ((img.naturalWidth || img.width) > 0 && (img.naturalHeight || img.height) > 0) {
+      try {
+        const isJpg =
+          baseUrl.toLowerCase().endsWith('.jpg') || baseUrl.toLowerCase().endsWith('.jpeg');
+        const bgMode = BLACK_BG_KEYS.has(id) ? 'black' : isJpg ? 'white' : 'none';
+        cache.set(id, processImageToSprite(img, bgMode));
+        failedAt.delete(id);
+        hadFailed.delete(id);
+        notifyListeners();
+        finishSlot();
+        return;
+      } catch {
+        // Fall through to retry/failure handling
+      }
+    }
+    handleSpriteFailure(id, attempt);
+    finishSlot();
+  };
+
+  img.onerror = () => {
+    inFlight.delete(id);
+    handleSpriteFailure(id, attempt);
+    finishSlot();
+  };
+
+  img.src = buildCandidateUrl(baseUrl, attempt);
+}
+
+function handleSpriteFailure(id: SpriteKey, attempt: number) {
+  if (attempt < RETRY_DELAYS_MS.length) {
+    const delay = RETRY_DELAYS_MS[attempt];
+    window.setTimeout(() => {
+      if (!cache.has(id) && !inFlight.has(id)) {
+        startSpriteAttempt(id, attempt + 1);
+      }
+    }, delay);
+  } else {
+    failedAt.set(id, Date.now());
+    hadFailed.add(id);
+    notifyListeners();
+  }
+}
+
+function drainLoadQueue() {
+  while (activeLoads < MAX_CONCURRENT_LOADS && pendingQueue.length > 0) {
+    const nextId = pendingQueue.shift();
+    if (!nextId) break;
+    queuedSet.delete(nextId);
+    if (cache.has(nextId) || inFlight.has(nextId)) continue;
+    startSpriteAttempt(nextId, 0);
+  }
+}
+
 export function ensureSpritesLoaded() {
-  if (startedLoading || typeof window === 'undefined') return;
+  if (typeof window === 'undefined') return;
+  if (!onlineListenerBound) {
+    onlineListenerBound = true;
+    window.addEventListener('online', () => {
+      for (const id of Array.from(failedAt.keys())) {
+        failedAt.delete(id);
+        enqueueSpriteLoad(id);
+      }
+    });
+  }
+  if (startedLoading) return;
   startedLoading = true;
 
-  (Object.entries(SPRITE_URLS) as [SpriteKey, string][]).forEach(([id, url]) => {
-    const img = new Image();
-    img.onload = () => {
-      const isJpg = url.toLowerCase().endsWith('.jpg') || url.toLowerCase().endsWith('.jpeg');
-      const bgMode = BLACK_BG_KEYS.has(id) ? 'black' : isJpg ? 'white' : 'none';
-      cache.set(id, processImageToSprite(img, bgMode));
-      notifyListeners();
-    };
-    img.src = url;
+  (Object.keys(SPRITE_URLS) as SpriteKey[]).forEach((id) => {
+    enqueueSpriteLoad(id);
   });
 }
 
 export function getLoadedSprite(id: SpriteKey): LoadedSprite | undefined {
   ensureSpritesLoaded();
-  return cache.get(id);
+  const exact = cache.get(id);
+  if (exact) return exact;
+
+  // Retry failed sprites lazily after cooldown in case a temporary proxy hiccup resolved
+  const lastFail = failedAt.get(id);
+  if (lastFail !== undefined && typeof window !== 'undefined' && Date.now() - lastFail >= RECOVERY_COOLDOWN_MS) {
+    failedAt.delete(id);
+    enqueueSpriteLoad(id);
+  }
+
+  if (hadFailed.has(id)) {
+    const fallbacks = SPRITE_FALLBACKS[id];
+    if (fallbacks) {
+      for (const fb of fallbacks) {
+        const fbSprite = cache.get(fb);
+        if (fbSprite) return fbSprite;
+      }
+    }
+  }
+  return undefined;
+}
+
+export function isSpriteUsingFallback(id: SpriteKey): boolean {
+  return !cache.has(id) && hadFailed.has(id);
 }
 
 export function subscribeSpritesLoaded(cb: () => void): () => void {

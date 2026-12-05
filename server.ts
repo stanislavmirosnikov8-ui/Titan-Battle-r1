@@ -6,8 +6,20 @@ import http from 'http';
 import crypto from 'crypto';
 import { WebSocketServer, WebSocket } from 'ws';
 import { fileURLToPath } from 'url';
+import { initializeApp as initFirebaseAdminApp, getApps as getFirebaseAdminApps } from 'firebase-admin/app';
+import { getAuth as getFirebaseAdminAuth } from 'firebase-admin/auth';
+import firebaseConfig from './firebase-applet-config.json';
 
 dotenv.config();
+
+const ADMIN_FIREBASE_EMAIL = 'banperikbanper@gmail.com';
+const MAX_BACKUP_PAYLOAD_CHARS = 395_000;
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+if (!getFirebaseAdminApps().length) {
+  initFirebaseAdminApp({ projectId: firebaseConfig.projectId });
+}
+const firebaseAdminAuth = getFirebaseAdminAuth();
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1163,9 +1175,144 @@ async function startTelegramPolling() {
   }
 }
 
+function ensureRestoredPlayersSeeded() {
+  try {
+    const profiles = getProfilesData();
+    const coinsData = getCoinsData();
+    const grants = getPendingGrants();
+    const umap = getUsernameMap();
+    const now = Date.now();
+    let profilesChanged = false;
+    let coinsChanged = false;
+    let grantsChanged = false;
+    let umapChanged = false;
+
+    const knownMappings: Record<string, string> = {
+      zloi_pepsi: '8808947279',
+      titanspeakermanglather: '7866097644',
+      gamework4352: '7910235821',
+    };
+    for (const [uname, uid] of Object.entries(knownMappings)) {
+      if (!umap[uname]) {
+        umap[uname] = uid;
+        umapChanged = true;
+      }
+    }
+
+    // 1. guest_vlpr59zipjz — minimum floor snapshot: 100300 coins + all 10 units
+    const guestId = 'guest_vlpr59zipjz';
+    const guestGrantId = 'restore_20261205_guest_vlpr59zipjz';
+    const allUnits: Record<string, boolean> = {
+      videotaper: true,
+      brute: true,
+      titan: true,
+      injured_titan: true,
+      pcman: true,
+      executioner: true,
+      tvman: true,
+      speakerman: true,
+      injured_tvman: true,
+      clockman: true,
+    };
+    const existingGuest = profiles[guestId];
+    const guestClaimed = new Set<string>(sanitizeGrantIds(existingGuest?.claimedGrantIds));
+    if (!guestClaimed.has(guestGrantId)) {
+      const nextCoins = Math.max(existingGuest?.coins || 0, coinsData[guestId] || 0, 100300);
+      guestClaimed.add(guestGrantId);
+      profiles[guestId] = {
+        userId: guestId,
+        coins: nextCoins,
+        unlockedChars: { ...(existingGuest?.unlockedChars || {}), ...allUnits },
+        tvmanDamage: existingGuest?.tvmanDamage || 0,
+        juggernautKilledByTvman: Boolean(existingGuest?.juggernautKilledByTvman),
+        tvmanAchievementUnlocked: Boolean(existingGuest?.tvmanAchievementUnlocked),
+        titanDamage: existingGuest?.titanDamage || 0,
+        juggernautKilledByTitan: Boolean(existingGuest?.juggernautKilledByTitan),
+        titanAchievementUnlocked: Boolean(existingGuest?.titanAchievementUnlocked),
+        playtimeSeconds: Math.max(existingGuest?.playtimeSeconds || 0, 783),
+        claimedGrantIds: sanitizeGrantIds(Array.from(guestClaimed)),
+        updatedAt: Math.max(existingGuest?.updatedAt || 0, now),
+      };
+      coinsData[guestId] = nextCoins;
+      profilesChanged = true;
+      coinsChanged = true;
+    }
+
+    // 2. Pending /give recovery grants (strictly deduplicated by stable grant ID)
+    const recoveryGrants: Array<{
+      username: string;
+      userId: string;
+      id: string;
+      coins: number;
+      units: string[];
+    }> = [
+      {
+        username: 'zloi_pepsi',
+        userId: '8808947279',
+        id: 'restore_20261205_zloi_pepsi',
+        coins: 2310,
+        units: ['titan', 'speakerman', 'pcman', 'executioner'],
+      },
+      {
+        username: 'titanspeakermanglather',
+        userId: '7866097644',
+        id: 'restore_20261205_titanspeakermanglather',
+        coins: 20880,
+        units: ['speakerman', 'titan', 'tvman', 'executioner', 'pcman'],
+      },
+      {
+        username: 'gamework4352',
+        userId: '7910235821',
+        id: 'g_mxaazpdw_96e161',
+        coins: 12880,
+        units: ['speakerman', 'titan', 'tvman', 'executioner', 'pcman'],
+      },
+    ];
+
+    for (const rec of recoveryGrants) {
+      const targetProfile = profiles[rec.userId];
+      const alreadyClaimed = sanitizeGrantIds(targetProfile?.claimedGrantIds).includes(rec.id);
+      if (alreadyClaimed) continue;
+
+      const currentItems = normalizeGrantItems(grants[rec.username]);
+      if (currentItems.some((item) => item.id === rec.id)) continue;
+
+      const nextItems: PendingGrantItem[] = [
+        ...currentItems,
+        {
+          id: rec.id,
+          coins: rec.coins,
+          units: rec.units.filter((u) => Boolean(UNIT_DISPLAY_NAMES[u])),
+          createdAt: now,
+        },
+      ].slice(-25);
+      const summary = summarizeGrantItems(nextItems);
+      grants[rec.username] = {
+        coins: summary.coins,
+        units: summary.units,
+        items: nextItems,
+        updatedAt: now,
+      };
+      grantsChanged = true;
+    }
+
+    if (umapChanged) writeJsonFile(usernameMapFile, umap);
+    if (profilesChanged) saveProfilesData(profiles);
+    if (coinsChanged) saveCoinsData(coinsData);
+    if (grantsChanged) writeJsonFile(pendingGrantsFile, grants);
+  } catch (err) {
+    console.warn('[Server] Failed to seed restored players:', err);
+  }
+}
+
 async function startServer() {
+  ensureRestoredPlayersSeeded();
   const app = express();
-  app.use(express.json({ limit: '100kb' }));
+  const defaultJsonParser = express.json({ limit: '100kb' });
+  app.use((req, res, next) => {
+    if (req.path === '/api/admin/server-restore') return next();
+    return defaultJsonParser(req, res, next);
+  });
 
   const allowedOrigins = new Set<string>(['https://stanislavmirosnikov8-ui.github.io']);
   try {
@@ -1183,13 +1330,348 @@ async function startServer() {
       res.setHeader('Access-Control-Allow-Origin', origin);
       res.setHeader('Vary', 'Origin');
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
     }
     if (req.method === 'OPTIONS') {
       return res.sendStatus(204);
     }
     next();
   });
+
+  const requireVerifiedAdmin: express.RequestHandler = async (req, res, next) => {
+    const authHeader = typeof req.headers.authorization === 'string' ? req.headers.authorization : '';
+    if (!authHeader.startsWith('Bearer ')) {
+      return res.status(401).json({ error: 'Missing Authorization token' });
+    }
+    const token = authHeader.slice('Bearer '.length).trim();
+    if (!token || token.length > 8192) {
+      return res.status(401).json({ error: 'Invalid Authorization token' });
+    }
+    try {
+      const decoded = await firebaseAdminAuth.verifyIdToken(token);
+      if (!decoded.email_verified || decoded.email !== ADMIN_FIREBASE_EMAIL) {
+        return res.status(403).json({ error: 'Forbidden: verified admin required' });
+      }
+      next();
+    } catch {
+      return res.status(401).json({ error: 'Unauthorized: token verification failed' });
+    }
+  };
+
+  const clampServerInt = (val: unknown, max: number = 1_000_000_000): number => {
+    if (typeof val !== 'number' || !Number.isFinite(val)) return 0;
+    return Math.max(0, Math.min(max, Math.floor(val)));
+  };
+
+  const sanitizeServerUnlocked = (raw: unknown): Record<string, boolean> => {
+    const out: Record<string, boolean> = { videotaper: true, brute: true };
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+      for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+        if (!FORBIDDEN_KEYS.has(k) && v === true && Boolean(UNIT_DISPLAY_NAMES[k])) {
+          out[k] = true;
+        }
+      }
+    }
+    return out;
+  };
+
+  const buildServerBackupPayload = () => {
+    const rawProfiles = getProfilesData();
+    const rawCoins = getCoinsData();
+    const rawGrants = getPendingGrants();
+    const rawUmap = getUsernameMap();
+
+    const profiles: Record<string, any> = {};
+    const allIds = new Set<string>([...Object.keys(rawProfiles), ...Object.keys(rawCoins)]);
+    for (const uid of Array.from(allIds).sort()) {
+      if (FORBIDDEN_KEYS.has(uid) || !isSafeUserId(uid)) continue;
+      const p = rawProfiles[uid] && typeof rawProfiles[uid] === 'object' ? rawProfiles[uid] : {};
+      const coins = Math.max(clampServerInt(p.coins), clampServerInt(rawCoins[uid]));
+      const unlockedChars = sanitizeServerUnlocked(p.unlockedChars);
+      const playtimeSeconds = clampServerInt(p.playtimeSeconds);
+      const tvmanDamage = clampServerInt(p.tvmanDamage);
+      const titanDamage = clampServerInt(p.titanDamage);
+      const claimedGrantIds = sanitizeGrantIds(p.claimedGrantIds).sort();
+      const customNickname =
+        typeof p.customNickname === 'string' && p.customNickname.trim()
+          ? p.customNickname.trim().slice(0, 20)
+          : undefined;
+      const username = normalizeTgUsername(typeof p.username === 'string' ? p.username : '');
+      profiles[uid] = {
+        userId: uid,
+        coins,
+        unlockedChars,
+        ...(customNickname ? { customNickname } : {}),
+        ...(username ? { username } : {}),
+        tvmanDamage,
+        juggernautKilledByTvman: Boolean(p.juggernautKilledByTvman),
+        tvmanAchievementUnlocked: Boolean(p.tvmanAchievementUnlocked),
+        titanDamage,
+        juggernautKilledByTitan: Boolean(p.juggernautKilledByTitan),
+        titanAchievementUnlocked: Boolean(p.titanAchievementUnlocked),
+        playtimeSeconds,
+        claimedGrantIds,
+        updatedAt: clampServerInt(p.updatedAt, Number.MAX_SAFE_INTEGER),
+      };
+    }
+
+    const pendingGrants: Record<string, PendingGrantRecord> = {};
+    let pendingGrantCount = 0;
+    for (const rawKey of Object.keys(rawGrants).sort()) {
+      if (FORBIDDEN_KEYS.has(rawKey)) continue;
+      const norm = normalizeTgUsername(rawKey);
+      if (!norm) continue;
+      const items = normalizeGrantItems(rawGrants[rawKey]).slice(-25);
+      if (items.length === 0) continue;
+      const summary = summarizeGrantItems(items);
+      pendingGrants[norm] = {
+        coins: summary.coins,
+        units: summary.units.sort(),
+        items,
+        updatedAt: clampServerInt(rawGrants[rawKey]?.updatedAt, Number.MAX_SAFE_INTEGER),
+      };
+      pendingGrantCount += items.length;
+    }
+
+    const usernameMap: Record<string, string> = {};
+    for (const rawKey of Object.keys(rawUmap).sort()) {
+      if (FORBIDDEN_KEYS.has(rawKey)) continue;
+      const norm = normalizeTgUsername(rawKey);
+      const mappedId = typeof rawUmap[rawKey] === 'string' ? rawUmap[rawKey].trim() : '';
+      if (norm && mappedId && !mappedId.startsWith('guest_') && isSafeUserId(mappedId)) {
+        usernameMap[norm] = mappedId;
+      }
+    }
+
+    const snapshotObj = {
+      version: 1,
+      profiles,
+      pendingGrants,
+      usernameMap,
+    };
+    const payloadJson = JSON.stringify(snapshotObj);
+    const payloadHash = crypto.createHash('sha256').update(payloadJson).digest('hex');
+
+    return {
+      payloadJson,
+      payloadHash,
+      playerCount: Object.keys(profiles).length,
+      pendingGrantCount,
+      tooLarge: payloadJson.length > MAX_BACKUP_PAYLOAD_CHARS,
+    };
+  };
+
+  // Verified admin endpoint: export compact single-document server snapshot for 1-write Firestore backup
+  app.get('/api/admin/server-backup', requireVerifiedAdmin, (_req, res) => {
+    const snap = buildServerBackupPayload();
+    if (snap.tooLarge) {
+      return res.status(413).json({
+        error: 'Снимок базы превышает лимит одного документа Firestore (400 КБ).',
+        playerCount: snap.playerCount,
+        pendingGrantCount: snap.pendingGrantCount,
+      });
+    }
+    res.json({
+      payloadJson: snap.payloadJson,
+      payloadHash: snap.payloadHash,
+      playerCount: snap.playerCount,
+      pendingGrantCount: snap.pendingGrantCount,
+    });
+  });
+
+  // Verified admin endpoint: non-destructively merge a Firestore server backup into local server state
+  app.post(
+    '/api/admin/server-restore',
+    express.json({ limit: '512kb' }),
+    requireVerifiedAdmin,
+    (req, res) => {
+      const payloadJson = typeof req.body?.payloadJson === 'string' ? req.body.payloadJson : '';
+      if (!payloadJson || payloadJson.length < 2 || payloadJson.length > 400_000) {
+        return res.status(400).json({ error: 'Некорректный размер резервной копии.' });
+      }
+      let parsed: any;
+      try {
+        parsed = JSON.parse(payloadJson);
+      } catch {
+        return res.status(400).json({ error: 'Не удалось разобрать JSON резервной копии.' });
+      }
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || parsed.version !== 1) {
+        return res.status(400).json({ error: 'Неподдерживаемая версия резервной копии.' });
+      }
+
+      const profiles = getProfilesData();
+      const coinsData = getCoinsData();
+      const grants = getPendingGrants();
+      const umap = getUsernameMap();
+
+      let umapChanged = false;
+      let profilesChanged = false;
+      let coinsChanged = false;
+      let grantsChanged = false;
+      let addedPlayers = 0;
+      let updatedPlayers = 0;
+      let addedGrants = 0;
+
+      // 1. Merge usernameMap
+      if (parsed.usernameMap && typeof parsed.usernameMap === 'object' && !Array.isArray(parsed.usernameMap)) {
+        for (const [rawUname, rawUid] of Object.entries(parsed.usernameMap as Record<string, unknown>)) {
+          if (FORBIDDEN_KEYS.has(rawUname)) continue;
+          const norm = normalizeTgUsername(rawUname);
+          const uid = typeof rawUid === 'string' ? rawUid.trim() : '';
+          if (norm && uid && !uid.startsWith('guest_') && isSafeUserId(uid) && !umap[norm]) {
+            umap[norm] = uid;
+            umapChanged = true;
+          }
+        }
+      }
+
+      // 2. Non-destructively merge player profiles (keep max stats, union unlocked chars & claimedGrantIds)
+      if (parsed.profiles && typeof parsed.profiles === 'object' && !Array.isArray(parsed.profiles)) {
+        for (const [uid, rawIncoming] of Object.entries(parsed.profiles as Record<string, unknown>)) {
+          if (FORBIDDEN_KEYS.has(uid) || !isSafeUserId(uid)) continue;
+          if (!rawIncoming || typeof rawIncoming !== 'object' || Array.isArray(rawIncoming)) continue;
+          const inc = rawIncoming as Record<string, unknown>;
+          const cur = profiles[uid];
+          const incUnlocked = sanitizeServerUnlocked(inc.unlockedChars);
+          const curUnlocked = sanitizeServerUnlocked(cur?.unlockedChars);
+          const mergedUnlocked: Record<string, boolean> = { ...curUnlocked, ...incUnlocked };
+
+          const incCoins = clampServerInt(inc.coins);
+          const curCoins = Math.max(clampServerInt(cur?.coins), clampServerInt(coinsData[uid]));
+          const mergedCoins = Math.max(curCoins, incCoins);
+
+          const incPlaytime = clampServerInt(inc.playtimeSeconds);
+          const curPlaytime = clampServerInt(cur?.playtimeSeconds);
+          const mergedPlaytime = Math.max(curPlaytime, incPlaytime);
+          if (mergedPlaytime >= 3600) {
+            mergedUnlocked.clockman = true;
+          }
+
+          const mergedTvDmg = Math.max(clampServerInt(cur?.tvmanDamage), clampServerInt(inc.tvmanDamage));
+          const mergedTitanDmg = Math.max(clampServerInt(cur?.titanDamage), clampServerInt(inc.titanDamage));
+          const mergedClaimed = sanitizeGrantIds([
+            ...sanitizeGrantIds(cur?.claimedGrantIds),
+            ...sanitizeGrantIds(inc.claimedGrantIds),
+          ]);
+
+          const incNick =
+            typeof inc.customNickname === 'string' && inc.customNickname.trim()
+              ? inc.customNickname.trim().slice(0, 20)
+              : undefined;
+          const curNick =
+            typeof cur?.customNickname === 'string' && cur.customNickname.trim()
+              ? cur.customNickname.trim().slice(0, 20)
+              : undefined;
+          const incUpdated = clampServerInt(inc.updatedAt, Number.MAX_SAFE_INTEGER);
+          const curUpdated = clampServerInt(cur?.updatedAt, Number.MAX_SAFE_INTEGER);
+          const mergedNick =
+            curNick && incNick ? (incUpdated > curUpdated ? incNick : curNick) : curNick || incNick;
+
+          const incUname = normalizeTgUsername(typeof inc.username === 'string' ? inc.username : '');
+          const curUname = normalizeTgUsername(typeof cur?.username === 'string' ? cur.username : '');
+          const mergedUname = curUname || incUname;
+          if (mergedUname && !uid.startsWith('guest_') && !umap[mergedUname]) {
+            umap[mergedUname] = uid;
+            umapChanged = true;
+          }
+
+          const nextProfile = {
+            userId: uid,
+            coins: mergedCoins,
+            unlockedChars: mergedUnlocked,
+            ...(mergedNick ? { customNickname: mergedNick } : {}),
+            ...(mergedUname ? { username: mergedUname } : {}),
+            tvmanDamage: mergedTvDmg,
+            juggernautKilledByTvman: Boolean(cur?.juggernautKilledByTvman || inc.juggernautKilledByTvman),
+            tvmanAchievementUnlocked: Boolean(cur?.tvmanAchievementUnlocked || inc.tvmanAchievementUnlocked),
+            titanDamage: mergedTitanDmg,
+            juggernautKilledByTitan: Boolean(cur?.juggernautKilledByTitan || inc.juggernautKilledByTitan),
+            titanAchievementUnlocked: Boolean(cur?.titanAchievementUnlocked || inc.titanAchievementUnlocked),
+            playtimeSeconds: mergedPlaytime,
+            claimedGrantIds: mergedClaimed,
+            updatedAt: Math.max(curUpdated, incUpdated),
+          };
+
+          if (!cur) {
+            profiles[uid] = nextProfile;
+            addedPlayers++;
+            profilesChanged = true;
+          } else {
+            const changed =
+              nextProfile.coins !== clampServerInt(cur.coins) ||
+              nextProfile.playtimeSeconds !== curPlaytime ||
+              nextProfile.tvmanDamage !== clampServerInt(cur.tvmanDamage) ||
+              nextProfile.titanDamage !== clampServerInt(cur.titanDamage) ||
+              Object.keys(nextProfile.unlockedChars).length !== Object.keys(curUnlocked).length ||
+              nextProfile.claimedGrantIds.length !== sanitizeGrantIds(cur.claimedGrantIds).length ||
+              nextProfile.customNickname !== curNick ||
+              nextProfile.juggernautKilledByTvman !== Boolean(cur.juggernautKilledByTvman) ||
+              nextProfile.tvmanAchievementUnlocked !== Boolean(cur.tvmanAchievementUnlocked) ||
+              nextProfile.juggernautKilledByTitan !== Boolean(cur.juggernautKilledByTitan) ||
+              nextProfile.titanAchievementUnlocked !== Boolean(cur.titanAchievementUnlocked);
+            if (changed) {
+              profiles[uid] = nextProfile;
+              updatedPlayers++;
+              profilesChanged = true;
+            }
+          }
+
+          if (coinsData[uid] !== mergedCoins) {
+            coinsData[uid] = mergedCoins;
+            coinsChanged = true;
+          }
+        }
+      }
+
+      // 3. Non-destructively merge pending /give grants (skip already queued or already claimed!)
+      if (parsed.pendingGrants && typeof parsed.pendingGrants === 'object' && !Array.isArray(parsed.pendingGrants)) {
+        for (const [rawUname, rawEntry] of Object.entries(parsed.pendingGrants as Record<string, unknown>)) {
+          if (FORBIDDEN_KEYS.has(rawUname)) continue;
+          const norm = normalizeTgUsername(rawUname);
+          if (!norm || !rawEntry || typeof rawEntry !== 'object' || Array.isArray(rawEntry)) continue;
+          const incomingItems = normalizeGrantItems(rawEntry as PendingGrantRecord);
+          if (incomingItems.length === 0) continue;
+
+          const mappedUid = umap[norm];
+          const claimedSet = new Set<string>(
+            mappedUid && profiles[mappedUid] ? sanitizeGrantIds(profiles[mappedUid].claimedGrantIds) : []
+          );
+          const currentItems = normalizeGrantItems(grants[norm]);
+          const existingIds = new Set<string>(currentItems.map((it) => it.id));
+
+          const toAdd = incomingItems.filter((it) => !existingIds.has(it.id) && !claimedSet.has(it.id));
+          if (toAdd.length === 0) continue;
+
+          const mergedItems = [...currentItems, ...toAdd].slice(-25);
+          const summary = summarizeGrantItems(mergedItems);
+          grants[norm] = {
+            coins: summary.coins,
+            units: summary.units,
+            items: mergedItems,
+            updatedAt: Date.now(),
+          };
+          addedGrants += toAdd.length;
+          grantsChanged = true;
+        }
+      }
+
+      if (umapChanged) writeJsonFile(usernameMapFile, umap);
+      if (profilesChanged) saveProfilesData(profiles);
+      if (coinsChanged) saveCoinsData(coinsData);
+      if (grantsChanged) writeJsonFile(pendingGrantsFile, grants);
+
+      const postSnap = buildServerBackupPayload();
+      res.json({
+        ok: true,
+        addedPlayers,
+        updatedPlayers,
+        addedGrants,
+        totalPlayers: postSnap.playerCount,
+        totalPendingGrants: postSnap.pendingGrantCount,
+        payloadHash: postSnap.payloadHash,
+      });
+    }
+  );
 
   const PORT = Number(process.env.PORT) || 3000;
 
@@ -1447,10 +1929,29 @@ async function startServer() {
     Boolean(process.env.VERCEL) ||
     __filename.endsWith('server.js');
 
+  const aistudioAssetsDir = isProd
+    ? path.join(__dirname, 'dist', 'assets', 'aistudio')
+    : path.join(__dirname, 'public', 'assets', 'aistudio');
+
+  // Serve media assets directly with caching and real 404s so missing files never return index.html
+  app.use(
+    '/assets/aistudio',
+    express.static(aistudioAssetsDir, {
+      maxAge: '1h',
+      etag: true,
+      index: false,
+    }),
+    (_req, res) => {
+      res.status(404).end();
+    }
+  );
+
   if (isProd) {
     app.use(express.static(path.join(__dirname, 'dist')));
     app.get('*', (req, res) => {
-      if (req.path.startsWith('/api/')) return res.status(404).json({ error: 'Not found' });
+      if (req.path.startsWith('/api/') || req.path.startsWith('/assets/')) {
+        return res.status(404).json({ error: 'Not found' });
+      }
       res.sendFile(path.join(__dirname, 'dist', 'index.html'));
     });
   } else {

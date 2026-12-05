@@ -1,3 +1,10 @@
+import { findMatchingRestoredRecords } from '../data/restoredPlayers';
+import {
+  loadFirestoreProfile,
+  saveFirestoreProfile,
+  type FirestoreLoadResult,
+} from '../firebase';
+
 export interface UserProfile {
   id: string;
   isTelegram: boolean;
@@ -44,7 +51,7 @@ const API_BASE = (
   .trim()
   .replace(/\/+$/, '');
 
-function apiUrl(pathname: string): string {
+export function apiUrl(pathname: string): string {
   return API_BASE ? `${API_BASE}${pathname}` : pathname;
 }
 
@@ -129,36 +136,43 @@ export function isTelegramCloudAvailable(): boolean {
   }
 }
 
-function getTelegramCloudItem(key: string): Promise<string | null> {
+type TgCloudReadResult =
+  | { status: 'ok'; value: string }
+  | { status: 'empty' }
+  | { status: 'error' };
+
+function getTelegramCloudItemDetailed(key: string): Promise<TgCloudReadResult> {
   return new Promise((resolve) => {
     if (!isTelegramCloudAvailable()) {
-      resolve(null);
+      resolve({ status: 'error' });
       return;
     }
     let settled = false;
     const timer = setTimeout(() => {
       if (!settled) {
         settled = true;
-        resolve(null);
+        resolve({ status: 'error' });
       }
-    }, 3500);
+    }, 4500);
 
     try {
       window.Telegram!.WebApp!.CloudStorage!.getItem(key, (err, value) => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
-        if (err || !value) {
-          resolve(null);
+        if (err) {
+          resolve({ status: 'error' });
+        } else if (!value) {
+          resolve({ status: 'empty' });
         } else {
-          resolve(value);
+          resolve({ status: 'ok', value });
         }
       });
     } catch {
       if (!settled) {
         settled = true;
         clearTimeout(timer);
-        resolve(null);
+        resolve({ status: 'error' });
       }
     }
   });
@@ -640,15 +654,75 @@ function sanitizeIncomingProfile(raw: any): CloudPlayerProfile | null {
   };
 }
 
-export async function loadProfileFromTelegramCloud(): Promise<CloudPlayerProfile | null> {
-  const rawStr = await getTelegramCloudItem(TG_CLOUD_PROFILE_KEY);
-  if (!rawStr) return null;
+export function isMeaningfulProfile(profile: CloudPlayerProfile): boolean {
+  const extraUnits = Object.entries(profile.unlockedChars || {}).filter(
+    ([k, v]) => v && k !== 'videotaper' && k !== 'brute'
+  ).length;
+  return (
+    profile.coins > 0 ||
+    extraUnits > 0 ||
+    profile.tvmanDamage > 0 ||
+    profile.titanDamage > 0 ||
+    profile.juggernautKilledByTvman ||
+    profile.tvmanAchievementUnlocked ||
+    profile.juggernautKilledByTitan ||
+    profile.titanAchievementUnlocked ||
+    (profile.playtimeSeconds || 0) >= 60 ||
+    (profile.claimedGrantIds?.length || 0) > 0 ||
+    Boolean(profile.customNickname && profile.customNickname.trim())
+  );
+}
+
+/**
+ * Deterministic fingerprint used to skip no-op Firestore/cloud writes.
+ * Optionally rounds playtimeSeconds to minute buckets so 1s ticks don't spam quota.
+ */
+export function getProfileFingerprint(
+  profile: CloudPlayerProfile,
+  bucketPlaytimeSeconds: number = 1
+): string {
+  const unlocked = Object.entries(profile.unlockedChars || {})
+    .filter(([, v]) => Boolean(v))
+    .map(([k]) => k)
+    .sort()
+    .join(',');
+  const grants = sanitizeGrantIds(profile.claimedGrantIds || [], 100).sort().join(',');
+  const pt = Math.floor(Math.max(0, profile.playtimeSeconds || 0) / Math.max(1, bucketPlaytimeSeconds));
+  return [
+    Math.floor(Math.max(0, profile.coins || 0)),
+    unlocked,
+    (profile.customNickname || '').trim(),
+    Math.floor(Math.max(0, profile.tvmanDamage || 0)),
+    profile.juggernautKilledByTvman ? 1 : 0,
+    profile.tvmanAchievementUnlocked ? 1 : 0,
+    Math.floor(Math.max(0, profile.titanDamage || 0)),
+    profile.juggernautKilledByTitan ? 1 : 0,
+    profile.titanAchievementUnlocked ? 1 : 0,
+    pt,
+    grants,
+  ].join('|');
+}
+
+async function loadProfileFromTelegramCloudDetailed(): Promise<{
+  status: 'ok' | 'empty' | 'error';
+  profile: CloudPlayerProfile | null;
+}> {
+  const res = await getTelegramCloudItemDetailed(TG_CLOUD_PROFILE_KEY);
+  if (res.status === 'error') return { status: 'error', profile: null };
+  if (res.status === 'empty') return { status: 'empty', profile: null };
   try {
-    const parsed = JSON.parse(rawStr);
-    return sanitizeIncomingProfile(parsed);
+    const parsed = JSON.parse(res.value);
+    const sanitized = sanitizeIncomingProfile(parsed);
+    if (!sanitized) return { status: 'error', profile: null };
+    return { status: 'ok', profile: sanitized };
   } catch {
-    return null;
+    return { status: 'error', profile: null };
   }
+}
+
+export async function loadProfileFromTelegramCloud(): Promise<CloudPlayerProfile | null> {
+  const res = await loadProfileFromTelegramCloudDetailed();
+  return res.profile;
 }
 
 export async function saveProfileToTelegramCloud(profile: CloudPlayerProfile): Promise<boolean> {
@@ -681,10 +755,88 @@ export function getTelegramUsername(): string | undefined {
   return typeof raw === 'string' && raw.trim() ? raw.trim() : undefined;
 }
 
+export interface SaveAllCloudsResult {
+  localSaved: boolean;
+  telegramSaved: boolean;
+  serverSaved: boolean;
+  firestoreSaved: boolean;
+  firestoreSignedIn: boolean;
+  quotaExceeded: boolean;
+  errorMessage?: string;
+}
+
+/**
+ * Explicit manual save triggered by the Settings "Сохранить всё" button.
+ * Flushes local progress to localStorage, Telegram CloudStorage, backend server, and Firebase Firestore (if signed in).
+ */
+export async function saveAllCloudsNow(
+  userId: string,
+  profile: CloudPlayerProfile,
+  firebaseUid?: string | null
+): Promise<SaveAllCloudsResult> {
+  const mergedGrantIds = sanitizeGrantIds(
+    [...loadClaimedGrantIds(userId), ...(profile.claimedGrantIds || [])],
+    100
+  );
+  const stamped: CloudPlayerProfile = {
+    ...profile,
+    unlockedChars: { videotaper: true, brute: true, ...profile.unlockedChars },
+    claimedGrantIds: mergedGrantIds,
+    updatedAt: Date.now(),
+  };
+
+  applyProfileLocally(userId, stamped);
+
+  const username = getTelegramUsername();
+
+  const [telegramSaved, serverSaved, fsRes] = await Promise.all([
+    isTelegramCloudAvailable() ? saveProfileToTelegramCloud(stamped).catch(() => false) : Promise.resolve(false),
+    (async () => {
+      try {
+        const res = await fetch(apiUrl(`/api/profile/${encodeURIComponent(userId)}`), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...stamped, ...(username ? { username } : {}), forceSync: true }),
+          signal: AbortSignal.timeout(5000),
+        });
+        return res.ok;
+      } catch {
+        return false;
+      }
+    })(),
+    firebaseUid
+      ? saveFirestoreProfile(firebaseUid, userId, {
+          coins: stamped.coins,
+          unlockedChars: stamped.unlockedChars,
+          customNickname: stamped.customNickname,
+          tvmanDamage: stamped.tvmanDamage,
+          juggernautKilledByTvman: stamped.juggernautKilledByTvman,
+          tvmanAchievementUnlocked: stamped.tvmanAchievementUnlocked,
+          titanDamage: stamped.titanDamage,
+          juggernautKilledByTitan: stamped.juggernautKilledByTitan,
+          titanAchievementUnlocked: stamped.titanAchievementUnlocked,
+          playtimeSeconds: stamped.playtimeSeconds || 0,
+          claimedGrantIds: stamped.claimedGrantIds || [],
+        })
+      : Promise.resolve({ ok: false, quotaExceeded: false, errorMessage: undefined }),
+  ]);
+
+  return {
+    localSaved: true,
+    telegramSaved,
+    serverSaved,
+    firestoreSaved: fsRes.ok,
+    firestoreSignedIn: Boolean(firebaseUid),
+    quotaExceeded: Boolean(fsRes.quotaExceeded),
+    errorMessage: fsRes.errorMessage,
+  };
+}
+
 export async function saveProfileEverywhere(
   userId: string,
   profile: CloudPlayerProfile,
-  forceSync: boolean = true
+  forceSync: boolean = true,
+  options?: { localOnly?: boolean }
 ): Promise<void> {
   const mergedGrantIds = sanitizeGrantIds(
     [...loadClaimedGrantIds(userId), ...(profile.claimedGrantIds || [])],
@@ -698,6 +850,15 @@ export async function saveProfileEverywhere(
   };
 
   applyProfileLocally(userId, stamped);
+
+  if (options?.localOnly) {
+    return;
+  }
+
+  // Never blindly overwrite remote clouds with an empty/zero fresh profile
+  if (!isMeaningfulProfile(stamped)) {
+    return;
+  }
 
   // Persist to Telegram CloudStorage (survives remixes, URL changes, and server resets)
   saveProfileToTelegramCloud(stamped).catch(() => {});
@@ -721,12 +882,14 @@ function mergeProfiles(
   local: CloudPlayerProfile,
   hasLocal: boolean,
   tgCloud: CloudPlayerProfile | null,
-  server: CloudPlayerProfile | null
+  server: CloudPlayerProfile | null,
+  firestore: CloudPlayerProfile | null = null
 ): CloudPlayerProfile {
   const sources: CloudPlayerProfile[] = [];
   if (hasLocal) sources.push(local);
   if (tgCloud) sources.push(tgCloud);
   if (server) sources.push(server);
+  if (firestore) sources.push(firestore);
 
   if (sources.length === 0) {
     return local;
@@ -763,10 +926,12 @@ function mergeProfiles(
   if (stamped.length > 0) {
     stamped.sort((a, b) => b.updatedAt - a.updatedAt);
     coins = stamped[0].coins;
-    // Safety: if freshest source has 0 coins and hasn't unlocked anything extra,
-    // check if another source had coins (handles fresh remix or cleared localStorage)
-    if (coins === 0 && !hasLocal) {
+    // Safety: if freshest source has 0 coins and another source had coins without new local unlocks,
+    // recover the highest balance to avoid empty-session resets wiping coins
+    if (coins === 0 && (!hasLocal || !isMeaningfulProfile(local))) {
       coins = Math.max(...sources.map((s) => s.coins || 0), 0);
+    } else if (!hasLocal && firestore && firestore.coins > coins) {
+      coins = firestore.coins;
     } else if (!hasLocal && tgCloud && tgCloud.coins > coins) {
       coins = tgCloud.coins;
     }
@@ -776,6 +941,7 @@ function mergeProfiles(
 
   const customNickname =
     (hasLocal && local.customNickname) ||
+    firestore?.customNickname ||
     tgCloud?.customNickname ||
     server?.customNickname ||
     undefined;
@@ -981,8 +1147,9 @@ export async function redeemGiftCode(
 
 export async function syncFullProfile(
   userId: string,
-  explicitUsername?: string
-): Promise<CloudPlayerProfile & { claimedGrant?: ClaimedGrantInfo }> {
+  explicitUsername?: string,
+  firebaseUid?: string | null
+): Promise<CloudPlayerProfile & { claimedGrant?: ClaimedGrantInfo; firestoreSynced?: boolean; quotaExceeded?: boolean }> {
   const hasLocal = hasLocalProfileSaved(userId);
   const local = buildLocalProfileSnapshot(userId);
   if (!hasLocal) {
@@ -998,8 +1165,8 @@ export async function syncFullProfile(
 
   let serverClaimedGrant: ClaimedGrantInfo | undefined;
 
-  const [tgCloud, serverProfile] = await Promise.all([
-    loadProfileFromTelegramCloud(),
+  const [tgCloudRes, serverProfile, firestoreRes] = await Promise.all([
+    loadProfileFromTelegramCloudDetailed(),
     (async (): Promise<CloudPlayerProfile | null> => {
       try {
         const res = await fetch(profileUrl, {
@@ -1022,10 +1189,31 @@ export async function syncFullProfile(
         return null;
       }
     })(),
+    firebaseUid
+      ? loadFirestoreProfile(firebaseUid)
+      : Promise.resolve<FirestoreLoadResult>({ status: 'empty', profile: null }),
   ]);
 
+  const tgCloud = tgCloudRes.profile;
+  const firestoreProfile: CloudPlayerProfile | null = firestoreRes.profile
+    ? {
+        coins: firestoreRes.profile.coins,
+        unlockedChars: firestoreRes.profile.unlockedChars,
+        customNickname: firestoreRes.profile.customNickname,
+        tvmanDamage: firestoreRes.profile.tvmanDamage,
+        juggernautKilledByTvman: firestoreRes.profile.juggernautKilledByTvman,
+        tvmanAchievementUnlocked: firestoreRes.profile.tvmanAchievementUnlocked,
+        titanDamage: firestoreRes.profile.titanDamage,
+        juggernautKilledByTitan: firestoreRes.profile.juggernautKilledByTitan,
+        titanAchievementUnlocked: firestoreRes.profile.titanAchievementUnlocked,
+        playtimeSeconds: firestoreRes.profile.playtimeSeconds,
+        claimedGrantIds: firestoreRes.profile.claimedGrantIds,
+        updatedAt: firestoreRes.profile.updatedAt,
+      }
+    : null;
+
   // Subtract newly claimed grant coins & remove its newly added IDs from serverProfile before base merge
-  // so we can deduplicate against local/Telegram CloudStorage claimedGrantIds cleanly
+  // so we can deduplicate against local/Telegram CloudStorage/Firestore claimedGrantIds cleanly
   const newServerIdSet = new Set(serverClaimedGrant?.ids || []);
   const serverBaseProfile =
     serverProfile && serverClaimedGrant
@@ -1036,7 +1224,7 @@ export async function syncFullProfile(
         }
       : serverProfile;
 
-  const merged = mergeProfiles(local, hasLocal, tgCloud, serverBaseProfile);
+  const merged = mergeProfiles(local, hasLocal, tgCloud, serverBaseProfile, firestoreProfile);
   const claimedSet = new Set<string>(merged.claimedGrantIds || []);
 
   let totalGrantCoins = 0;
@@ -1081,6 +1269,42 @@ export async function syncFullProfile(
     clearUrlGrantParam();
   }
 
+  // Apply one-time pre-reset recovery records (deduplicated by immutable grantId, safe across restarts)
+  const recoveryRecords = findMatchingRestoredRecords(userId, tgUsername);
+  for (const rec of recoveryRecords) {
+    if (claimedSet.has(rec.grantId)) continue;
+    if (rec.mode === 'min_snapshot') {
+      const missingCoins = Math.max(0, rec.coins - merged.coins);
+      let addedAnyUnit = false;
+      for (const u of rec.units) {
+        if (VALID_CHARACTER_IDS.has(u) && !merged.unlockedChars[u]) {
+          merged.unlockedChars[u] = true;
+          totalGrantUnits.add(u);
+          addedAnyUnit = true;
+        }
+      }
+      if (missingCoins > 0) {
+        totalGrantCoins = Math.min(100_000_000, totalGrantCoins + missingCoins);
+      }
+      claimedSet.add(rec.grantId);
+      newlyClaimedIds.push(rec.grantId);
+      if (missingCoins === 0 && !addedAnyUnit) {
+        // Player already has this exact progress; mark claimed silently without re-notifying
+        continue;
+      }
+    } else {
+      totalGrantCoins = Math.min(100_000_000, totalGrantCoins + rec.coins);
+      for (const u of rec.units) {
+        if (VALID_CHARACTER_IDS.has(u)) {
+          merged.unlockedChars[u] = true;
+          totalGrantUnits.add(u);
+        }
+      }
+      claimedSet.add(rec.grantId);
+      newlyClaimedIds.push(rec.grantId);
+    }
+  }
+
   let claimedGrant: ClaimedGrantInfo | undefined;
   if (totalGrantCoins > 0 || totalGrantUnits.size > 0) {
     merged.coins = Math.min(1_000_000_000, Math.max(0, merged.coins + totalGrantCoins));
@@ -1097,37 +1321,44 @@ export async function syncFullProfile(
 
   applyProfileLocally(userId, merged);
 
-  // Push merged profile back to Telegram Cloud and Server if anything changed or was missing
+  const meaningful = isMeaningfulProfile(merged);
+
+  // CRITICAL FIX: NEVER overwrite Telegram CloudStorage when its read failed/timed out (status === 'error'),
+  // and NEVER overwrite an empty cloud with an empty 0-coin profile!
   const needTgPush =
+    meaningful &&
     isTelegramCloudAvailable() &&
+    tgCloudRes.status !== 'error' &&
     (Boolean(claimedGrant) ||
-      !tgCloud ||
-      tgCloud.coins !== merged.coins ||
-      Object.keys(merged.unlockedChars).length > Object.keys(tgCloud.unlockedChars).length ||
-      (merged.claimedGrantIds?.length || 0) > (tgCloud.claimedGrantIds?.length || 0) ||
-      tgCloud.tvmanDamage < merged.tvmanDamage ||
-      (tgCloud.titanDamage || 0) < merged.titanDamage ||
-      Boolean(tgCloud.juggernautKilledByTitan) !== merged.juggernautKilledByTitan ||
-      (tgCloud.playtimeSeconds || 0) < (merged.playtimeSeconds || 0) ||
-      tgCloud.tvmanAchievementUnlocked !== merged.tvmanAchievementUnlocked ||
-      Boolean(tgCloud.titanAchievementUnlocked) !== merged.titanAchievementUnlocked);
+      tgCloudRes.status === 'empty' ||
+      (tgCloud !== null &&
+        (tgCloud.coins !== merged.coins ||
+          Object.keys(merged.unlockedChars).length > Object.keys(tgCloud.unlockedChars).length ||
+          (merged.claimedGrantIds?.length || 0) > (tgCloud.claimedGrantIds?.length || 0) ||
+          tgCloud.tvmanDamage < merged.tvmanDamage ||
+          (tgCloud.titanDamage || 0) < merged.titanDamage ||
+          Boolean(tgCloud.juggernautKilledByTitan) !== merged.juggernautKilledByTitan ||
+          (tgCloud.playtimeSeconds || 0) < (merged.playtimeSeconds || 0) ||
+          tgCloud.tvmanAchievementUnlocked !== merged.tvmanAchievementUnlocked ||
+          Boolean(tgCloud.titanAchievementUnlocked) !== merged.titanAchievementUnlocked)));
 
   if (needTgPush) {
     saveProfileToTelegramCloud(merged).catch(() => {});
   }
 
   const needServerPush =
-    Boolean(claimedGrant) ||
-    !serverProfile ||
-    serverProfile.coins !== merged.coins ||
-    Object.keys(merged.unlockedChars).length > Object.keys(serverProfile.unlockedChars).length ||
-    (merged.claimedGrantIds?.length || 0) > (serverProfile.claimedGrantIds?.length || 0) ||
-    serverProfile.tvmanDamage < merged.tvmanDamage ||
-    (serverProfile.titanDamage || 0) < merged.titanDamage ||
-    Boolean(serverProfile.juggernautKilledByTitan) !== merged.juggernautKilledByTitan ||
-    (serverProfile.playtimeSeconds || 0) < (merged.playtimeSeconds || 0) ||
-    serverProfile.tvmanAchievementUnlocked !== merged.tvmanAchievementUnlocked ||
-    Boolean(serverProfile.titanAchievementUnlocked) !== merged.titanAchievementUnlocked;
+    meaningful &&
+    (Boolean(claimedGrant) ||
+      !serverProfile ||
+      serverProfile.coins !== merged.coins ||
+      Object.keys(merged.unlockedChars).length > Object.keys(serverProfile.unlockedChars).length ||
+      (merged.claimedGrantIds?.length || 0) > (serverProfile.claimedGrantIds?.length || 0) ||
+      serverProfile.tvmanDamage < merged.tvmanDamage ||
+      (serverProfile.titanDamage || 0) < merged.titanDamage ||
+      Boolean(serverProfile.juggernautKilledByTitan) !== merged.juggernautKilledByTitan ||
+      (serverProfile.playtimeSeconds || 0) < (merged.playtimeSeconds || 0) ||
+      serverProfile.tvmanAchievementUnlocked !== merged.tvmanAchievementUnlocked ||
+      Boolean(serverProfile.titanAchievementUnlocked) !== merged.titanAchievementUnlocked);
 
   if (needServerPush) {
     fetch(apiUrl(`/api/profile/${encodeURIComponent(userId)}`), {
@@ -1138,7 +1369,40 @@ export async function syncFullProfile(
     }).catch(() => {});
   }
 
-  return claimedGrant ? { ...merged, claimedGrant } : merged;
+  // Quota-friendly Firestore sync on startup/sign-in: only write if signed in, meaningful, read succeeded,
+  // and local/TG/server actually has newer/richer data than what Firestore already stores.
+  let quotaExceeded = Boolean(firestoreRes.quotaExceeded);
+  if (
+    firebaseUid &&
+    meaningful &&
+    firestoreRes.status !== 'error' &&
+    (Boolean(claimedGrant) ||
+      firestoreRes.status === 'empty' ||
+      (firestoreProfile !== null &&
+        getProfileFingerprint(merged, 60) !== getProfileFingerprint(firestoreProfile, 60)))
+  ) {
+    const fsWrite = await saveFirestoreProfile(firebaseUid, userId, {
+      coins: merged.coins,
+      unlockedChars: merged.unlockedChars,
+      customNickname: merged.customNickname,
+      tvmanDamage: merged.tvmanDamage,
+      juggernautKilledByTvman: merged.juggernautKilledByTvman,
+      tvmanAchievementUnlocked: merged.tvmanAchievementUnlocked,
+      titanDamage: merged.titanDamage,
+      juggernautKilledByTitan: merged.juggernautKilledByTitan,
+      titanAchievementUnlocked: merged.titanAchievementUnlocked,
+      playtimeSeconds: merged.playtimeSeconds || 0,
+      claimedGrantIds: merged.claimedGrantIds || [],
+    });
+    if (fsWrite.quotaExceeded) quotaExceeded = true;
+  }
+
+  return {
+    ...merged,
+    ...(claimedGrant ? { claimedGrant } : {}),
+    firestoreSynced: Boolean(firebaseUid && firestoreRes.status !== 'error' && !quotaExceeded),
+    quotaExceeded,
+  };
 }
 
 /**
