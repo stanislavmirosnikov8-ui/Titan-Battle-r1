@@ -448,6 +448,7 @@ export class ArenaEngine {
   private oppTitanHammerThrown = false;
   private onPvpSyncState?: (state: any) => void;
   private onPvpEvent?: (event: any) => void;
+  private pvpMatchStartedAt = 0;
   private oppTargetX = ARENA_W / 2 + 220;
   private oppTargetY = ARENA_H / 2;
   private oppTargetAngle = Math.PI;
@@ -1456,11 +1457,18 @@ export class ArenaEngine {
     this.onPvpEvent = opts.onEvent;
     this.pvpSyncTimer = 0;
     this.oppLastDealtHitTime = 0;
+    this.pvpMatchStartedAt = performance.now();
 
+    const PVP_HP_MULT = 6;
+    const myHero = CHARACTERS[opts.myCharId];
     const oppHero = CHARACTERS[opts.opponentCharId];
     this.px = opts.isHost ? ARENA_W / 2 - 280 : ARENA_W / 2 + 280;
     this.py = ARENA_H / 2;
     this.pAngle = opts.isHost ? 0 : Math.PI;
+    this.pHp = myHero.maxHp * PVP_HP_MULT;
+    this.pMaxHp = myHero.maxHp * PVP_HP_MULT;
+    this.pShield = myHero.maxShield * PVP_HP_MULT;
+    this.pMaxShield = myHero.maxShield * PVP_HP_MULT;
 
     this.ex = opts.isHost ? ARENA_W / 2 + 280 : ARENA_W / 2 - 280;
     this.ey = ARENA_H / 2;
@@ -1469,10 +1477,10 @@ export class ArenaEngine {
     this.eAngle = opts.isHost ? Math.PI : 0;
     this.oppTargetAngle = this.eAngle;
 
-    this.eHp = oppHero.maxHp * 6;
-    this.eMaxHp = oppHero.maxHp * 6;
-    this.oppShield = oppHero.maxShield * 6;
-    this.oppMaxShield = oppHero.maxShield * 6;
+    this.eHp = oppHero.maxHp * PVP_HP_MULT;
+    this.eMaxHp = oppHero.maxHp * PVP_HP_MULT;
+    this.oppShield = oppHero.maxShield * PVP_HP_MULT;
+    this.oppMaxShield = oppHero.maxShield * PVP_HP_MULT;
     this.eRadius = oppHero.radius;
     this.oppSwing = 0;
     this.oppAttackKind = 'none';
@@ -1518,6 +1526,10 @@ export class ArenaEngine {
     if (typeof state.y === 'number') this.oppTargetY = state.y;
     if (typeof state.angle === 'number') this.oppTargetAngle = state.angle;
     if (typeof state.hp === 'number') {
+      const elapsedSinceStart = performance.now() - this.pvpMatchStartedAt;
+      if (state.hp <= 0 && elapsedSinceStart < 600) {
+        return;
+      }
       const recentlyHitLocally = performance.now() - this.oppLastDealtHitTime < 350;
       if (!recentlyHitLocally || state.hp < this.eHp) {
         this.eHp = Math.max(0, state.hp);
@@ -1527,7 +1539,7 @@ export class ArenaEngine {
         return;
       }
     }
-    if (typeof state.maxHp === 'number') this.eMaxHp = state.maxHp;
+    if (typeof state.maxHp === 'number' && state.maxHp > 0) this.eMaxHp = state.maxHp;
     if (typeof state.shield === 'number') this.oppShield = state.shield;
     if (typeof state.maxShield === 'number') this.oppMaxShield = state.maxShield;
     if (typeof state.swing === 'number') this.oppSwing = state.swing;
@@ -1584,6 +1596,7 @@ export class ArenaEngine {
         break;
       }
       case 'defeated': {
+        if (performance.now() - this.pvpMatchStartedAt < 500) break;
         this.eHp = 0;
         if (this.running) {
           this.finishBattle('VICTORY');
@@ -5277,8 +5290,9 @@ export class ArenaEngine {
       }
       while (this.pClockSelfHealTick <= 0 && (this.pClockSelfHealTimer > 0 || this.pClockSelfHealTick > -0.05)) {
         this.pClockSelfHealTick += 0.1;
-        const gained = Math.min(10, Math.max(0, this.pMaxHp - this.pHp));
-        this.pHp = Math.min(this.pMaxHp, this.pHp + 10);
+        const healStep = this.isPvpMode ? 70 : 10;
+        const gained = Math.min(healStep, Math.max(0, this.pMaxHp - this.pHp));
+        this.pHp = Math.min(this.pMaxHp, this.pHp + healStep);
         if (gained > 0) {
           this.spawnFloatingText(
             this.px + (Math.random() - 0.5) * 26,

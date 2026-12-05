@@ -10,16 +10,22 @@ interface PvpModalProps {
   userProfile: UserProfile;
   selectedChar: CharacterId;
   unlockedChars: Record<string, boolean>;
+  roundNotice?: { kind: 'win' | 'loss' | 'info'; text: string } | null;
+  onClearRoundNotice?: () => void;
   onClose: () => void;
   onStartPvpMatch: (matchRoom: PvpRoomSummary, isHost: boolean) => void;
   onSelectChar: (charId: CharacterId) => void;
 }
+
+const PVP_HP_MULT = 6;
 
 export const PvpModal: React.FC<PvpModalProps> = ({
   isOpen,
   userProfile,
   selectedChar,
   unlockedChars,
+  roundNotice,
+  onClearRoundNotice,
   onClose,
   onStartPvpMatch,
   onSelectChar,
@@ -160,6 +166,7 @@ export const PvpModal: React.FC<PvpModalProps> = ({
     setRoom(null);
     setIsHost(false);
     setErrorMsg('');
+    onClearRoundNotice?.();
   };
 
   const handleCopyCode = () => {
@@ -226,6 +233,28 @@ export const PvpModal: React.FC<PvpModalProps> = ({
               ✕
             </button>
           </div>
+
+          {/* Round outcome banner (shown between rounds while re-picking characters) */}
+          {roundNotice && (
+            <div
+              className={`mb-3 p-2.5 border text-xs font-display font-bold flex items-center justify-between ${
+                roundNotice.kind === 'win'
+                  ? 'bg-emerald-950/80 border-emerald-400/80 text-emerald-200'
+                  : roundNotice.kind === 'loss'
+                    ? 'bg-rose-950/80 border-rose-400/80 text-rose-200'
+                    : 'bg-amber-950/80 border-amber-400/80 text-amber-200'
+              }`}
+            >
+              <span>{roundNotice.text}</span>
+              <button
+                type="button"
+                onClick={() => onClearRoundNotice?.()}
+                className="opacity-75 hover:opacity-100 text-xs ml-2 cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+          )}
 
           {/* Error Banner */}
           {errorMsg && (
@@ -300,7 +329,7 @@ export const PvpModal: React.FC<PvpModalProps> = ({
                         {hostHero.name}
                       </div>
                       <div className="text-[11px] font-mono-num text-slate-400">
-                        {hostHero.maxHp} HP
+                        {hostHero.maxHp * PVP_HP_MULT} HP <span className="text-teal-400 font-bold">(×{PVP_HP_MULT})</span>
                       </div>
                     </div>
                   </div>
@@ -333,7 +362,7 @@ export const PvpModal: React.FC<PvpModalProps> = ({
                             {guestHero.name}
                           </div>
                           <div className="text-[11px] font-mono-num text-slate-400">
-                            {guestHero.maxHp} HP
+                            {guestHero.maxHp * PVP_HP_MULT} HP <span className="text-amber-400 font-bold">(×{PVP_HP_MULT})</span>
                           </div>
                         </div>
                       </div>
@@ -472,7 +501,9 @@ export const PvpModal: React.FC<PvpModalProps> = ({
               <div className="bg-slate-950 border-2 border-slate-800 p-3 mb-4">
                 <div className="flex items-center justify-between mb-2">
                   <span className="font-display text-xs text-white">ВАШ БОЕЦ: {hostHero.name}</span>
-                  <span className="text-[11px] font-mono-num text-teal-400 font-bold">{hostHero.maxHp} HP</span>
+                  <span className="text-[11px] font-mono-num text-teal-400 font-bold">
+                    {hostHero.maxHp * PVP_HP_MULT} HP (×{PVP_HP_MULT})
+                  </span>
                 </div>
                 <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-thin">
                   {availableChars.map((char) => {

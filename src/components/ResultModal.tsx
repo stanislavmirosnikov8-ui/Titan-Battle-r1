@@ -55,7 +55,7 @@ export const ResultModal: React.FC<ResultModalProps> = ({
             {currentHero.name} VS {opponentLabel}
           </div>
 
-          {isVictory && typeof coins === 'number' && (
+          {isVictory && !isPvp && typeof coins === 'number' && (
             <div className="bg-amber-950/60 border-2 border-amber-400 p-2.5 mb-4 flex items-center justify-between clip-chamfer-sm shadow-[2px_2px_0px_#020617]">
               <div className="flex items-center gap-2.5">
                 <span className="text-2xl leading-none animate-bounce">🪙</span>

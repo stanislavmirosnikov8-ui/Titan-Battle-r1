@@ -177,6 +177,8 @@ export default function App() {
   });
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [pvpOpen, setPvpOpen] = useState(false);
+  const [pvpRoundNotice, setPvpRoundNotice] = useState<{ kind: 'win' | 'loss' | 'info'; text: string } | null>(null);
+  const pvpReturnTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [secretCodeModalOpen, setSecretCodeModalOpen] = useState(false);
   const [achievementsOpen, setAchievementsOpen] = useState(false);
   const [isSandbox, setIsSandbox] = useState(false);
@@ -593,6 +595,30 @@ export default function App() {
       (snapshot) => setHud(snapshot),
       (result) => {
         if (engineRef.current?.isSandboxMode) return;
+        if (result.pvpOpponentName) {
+          if (pvpReturnTimerRef.current !== null) {
+            clearTimeout(pvpReturnTimerRef.current);
+          }
+          const activeRoom = pvpClient.getRoom();
+          const hasBothPlayers = Boolean(activeRoom?.guest);
+          const notice: { kind: 'win' | 'loss' | 'info'; text: string } = !activeRoom
+            ? { kind: 'info', text: 'Хост покинул комнату' }
+            : !hasBothPlayers
+              ? { kind: 'info', text: 'Соперник покинул бой' }
+              : result.outcome === 'VICTORY'
+                ? { kind: 'win', text: '🏆 Вы победили в раунде! Выберите персонажей для следующего боя.' }
+                : { kind: 'loss', text: '💀 Вы проиграли раунд! Выберите персонажей для следующего боя.' };
+
+          pvpReturnTimerRef.current = setTimeout(() => {
+            pvpReturnTimerRef.current = null;
+            engineRef.current?.stop();
+            setLastResult(null);
+            setPvpRoundNotice(notice);
+            setPhase('MENU');
+            setPvpOpen(true);
+          }, 650);
+          return;
+        }
         setLastResult(result);
         setPhase(result.outcome);
         if (result.charId === 'tvman' && !result.pvpOpponentName) {
@@ -688,6 +714,10 @@ export default function App() {
     window.addEventListener('resize', resizeCanvas);
 
     return () => {
+      if (pvpReturnTimerRef.current !== null) {
+        clearTimeout(pvpReturnTimerRef.current);
+        pvpReturnTimerRef.current = null;
+      }
       window.removeEventListener('resize', resizeCanvas);
       observer.disconnect();
       engine.stop();
@@ -800,7 +830,12 @@ export default function App() {
     const opp = isHost ? matchRoom.guest : matchRoom.host;
     if (!me || !opp) return;
 
+    if (pvpReturnTimerRef.current !== null) {
+      clearTimeout(pvpReturnTimerRef.current);
+      pvpReturnTimerRef.current = null;
+    }
     sfxRef.current.init();
+    setPvpRoundNotice(null);
     setPvpOpen(false);
     setIsSandbox(false);
     setSandboxConsoleOpen(false);
@@ -831,11 +866,16 @@ export default function App() {
   }, []);
 
   const handleOpenMenu = useCallback(() => {
+    if (pvpReturnTimerRef.current !== null) {
+      clearTimeout(pvpReturnTimerRef.current);
+      pvpReturnTimerRef.current = null;
+    }
     if (engineRef.current?.isPvpMode) {
       pvpClient.sendGameEvent({ kind: 'forfeit' });
       pvpClient.leaveRoom();
     }
     engineRef.current?.stop();
+    setPvpRoundNotice(null);
     setIsSandbox(false);
     setSandboxConsoleOpen(false);
     setPhase('MENU');
@@ -1500,6 +1540,8 @@ export default function App() {
         userProfile={userProfile}
         selectedChar={selectedChar}
         unlockedChars={unlockedChars}
+        roundNotice={pvpRoundNotice}
+        onClearRoundNotice={() => setPvpRoundNotice(null)}
         onClose={() => setPvpOpen(false)}
         onStartPvpMatch={startPvpBattle}
         onSelectChar={(charId) => {
