@@ -30,6 +30,9 @@ jobs:
         run: npm install --legacy-peer-deps
 
       - name: Build
+        env:
+          VITE_API_BASE: ${{ vars.VITE_API_BASE }}
+          VITE_WS_URL: ${{ vars.VITE_WS_URL }}
         run: npm run build
 
       - name: Setup Pages

@@ -46,7 +46,10 @@ export const PvpModal: React.FC<PvpModalProps> = ({
     : (ownedChars[0]?.id ?? 'videotaper');
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      setLoading(false);
+      return;
+    }
 
     pvpClient.setHandlers({
       onRoomCreated: (newRoom) => {
@@ -67,16 +70,19 @@ export const PvpModal: React.FC<PvpModalProps> = ({
       onKicked: (msg) => {
         setRoom(null);
         setIsHost(false);
+        setLoading(false);
         setErrorMsg(msg || 'Вас исключили из комнаты');
       },
       onMatchStarted: (matchRoom) => {
         setRoom(matchRoom);
+        setLoading(false);
         onStartPvpMatch(matchRoom, pvpClient.isRoomHost());
       },
       onOpponentLeft: (msg) => {
         const currentRoom = pvpClient.getRoom();
         setRoom(currentRoom ? { ...currentRoom } : null);
         setIsHost(pvpClient.isRoomHost());
+        setLoading(false);
         setErrorMsg(msg || 'Соперник покинул игру');
       },
       onError: (msg) => {
@@ -88,8 +94,11 @@ export const PvpModal: React.FC<PvpModalProps> = ({
     // Check if client already in a room
     const current = pvpClient.getRoom();
     if (current) {
-      setRoom(current);
+      setRoom({ ...current });
       setIsHost(pvpClient.isRoomHost());
+    } else {
+      setRoom(null);
+      setIsHost(false);
     }
   }, [isOpen, onStartPvpMatch]);
 
@@ -155,14 +164,30 @@ export const PvpModal: React.FC<PvpModalProps> = ({
 
   const handleCopyCode = () => {
     if (!room?.code) return;
-    try {
-      navigator.clipboard.writeText(room.code);
+    const code = room.code;
+    const markCopied = () => {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // Fallback
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+    };
+    const fallbackCopy = () => {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = code;
+        ta.setAttribute('readonly', '');
+        ta.className = 'fixed opacity-0 pointer-events-none';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        markCopied();
+      } catch {
+        setErrorMsg(`Не удалось скопировать. Код комнаты: ${code}`);
+      }
+    };
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      navigator.clipboard.writeText(code).then(markCopied).catch(fallbackCopy);
+    } else {
+      fallbackCopy();
     }
   };
 
@@ -536,7 +561,9 @@ export const PvpModal: React.FC<PvpModalProps> = ({
                         type="text"
                         maxLength={5}
                         value={joinCode}
-                        onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+                        onChange={(e) =>
+                          setJoinCode(e.target.value.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 5))
+                        }
                         placeholder="НАПРИМЕР: ABC12"
                         className="w-full bg-slate-900 border border-slate-700 focus:border-rose-400 text-rose-300 font-mono text-base font-black px-3 py-2 outline-none uppercase tracking-widest text-center"
                       />

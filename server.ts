@@ -2152,9 +2152,50 @@ async function startServer() {
     client.roomCode = undefined;
   }
 
-  const wss = new WebSocketServer({ server, path: '/ws' });
+  const VALID_PVP_CHARS = new Set(Object.keys(UNIT_DISPLAY_NAMES));
+  const sanitizePvpChar = (raw: unknown) => {
+    const val = String(raw || 'videotaper');
+    return VALID_PVP_CHARS.has(val) ? val : 'videotaper';
+  };
+
+  const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 64 * 1024 });
+  const aliveSockets = new WeakMap<WebSocket, boolean>();
+
+  const wsKeepaliveTimer = setInterval(() => {
+    const now = Date.now();
+    for (const [code, room] of pvpRooms.entries()) {
+      if (now - room.createdAt > 3 * 60 * 60 * 1000 && !room.matchActive) {
+        if (room.guest) {
+          sendJson(room.guest.ws, { type: 'room_closed', message: 'Комната закрыта по таймауту' });
+          room.guest.roomCode = undefined;
+        }
+        sendJson(room.host.ws, { type: 'room_closed', message: 'Комната закрыта по таймауту' });
+        room.host.roomCode = undefined;
+        pvpRooms.delete(code);
+      }
+    }
+    for (const ws of wss.clients) {
+      if (aliveSockets.get(ws) === false) {
+        ws.terminate();
+        continue;
+      }
+      aliveSockets.set(ws, false);
+      try {
+        ws.ping();
+      } catch {}
+    }
+  }, 25_000);
+
+  wss.on('close', () => {
+    clearInterval(wsKeepaliveTimer);
+  });
 
   wss.on('connection', (ws) => {
+    aliveSockets.set(ws, true);
+    ws.on('pong', () => {
+      aliveSockets.set(ws, true);
+    });
+
     const client: PvpClient = {
       ws,
       userId: 'usr_' + Math.random().toString(36).substring(2, 9),
@@ -2163,6 +2204,7 @@ async function startServer() {
     };
 
     ws.on('message', (raw) => {
+      aliveSockets.set(ws, true);
       try {
         const msg = JSON.parse(raw.toString());
         switch (msg.type) {
@@ -2172,14 +2214,14 @@ async function startServer() {
             while (pvpRooms.has(code)) {
               code = generateRoomCode();
             }
-            if (msg.userId) client.userId = String(msg.userId);
-            client.name = String(msg.name || 'Боец').trim().slice(0, 20);
-            client.character = String(msg.character || 'videotaper');
+            if (msg.userId) client.userId = String(msg.userId).slice(0, 64);
+            client.name = String(msg.name || 'Боец').trim().slice(0, 20) || 'Боец';
+            client.character = sanitizePvpChar(msg.character);
             client.roomCode = code;
 
             const room: RoomData = {
               code,
-              password: msg.password ? String(msg.password).trim() : undefined,
+              password: msg.password ? String(msg.password).trim().slice(0, 32) : undefined,
               host: client,
               matchActive: false,
               createdAt: Date.now(),
@@ -2196,7 +2238,7 @@ async function startServer() {
 
           case 'join_room': {
             leaveCurrentRoom(client);
-            const code = String(msg.code || '').trim().toUpperCase();
+            const code = String(msg.code || '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
             const room = pvpRooms.get(code);
 
             if (!room) {
@@ -2228,9 +2270,9 @@ async function startServer() {
               break;
             }
 
-            if (msg.userId) client.userId = String(msg.userId);
-            client.name = String(msg.name || 'Боец 2').trim().slice(0, 20);
-            client.character = String(msg.character || 'videotaper');
+            if (msg.userId) client.userId = String(msg.userId).slice(0, 64);
+            client.name = String(msg.name || 'Боец 2').trim().slice(0, 20) || 'Боец 2';
+            client.character = sanitizePvpChar(msg.character);
             client.roomCode = code;
             room.guest = client;
 
@@ -2272,7 +2314,7 @@ async function startServer() {
             if (!client.roomCode) break;
             const room = pvpRooms.get(client.roomCode);
             if (!room) break;
-            client.character = String(msg.character || 'videotaper');
+            client.character = sanitizePvpChar(msg.character);
             const serialized = serializeRoom(room);
             sendJson(room.host.ws, { type: 'room_updated', room: serialized });
             if (room.guest) {
