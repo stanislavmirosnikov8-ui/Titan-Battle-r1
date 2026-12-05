@@ -124,6 +124,11 @@ export const BottomHud: React.FC<BottomHudProps> = ({
             🔨 Боевой режим (-35% урона)
           </div>
         )}
+        {charId === 'executioner' && hud.execEnergyBlockActive && (
+          <div className="px-2 py-0.5 bg-red-500/25 border border-red-400/85 text-[10px] font-display font-bold text-red-100 tracking-wide uppercase">
+            🛡️ Энерго-блок: -50% скор., отражение орбов, хил от лазеров (C/6 выкл)
+          </div>
+        )}
         {tvmanModeMeta && (
           <div className="flex flex-wrap justify-end gap-1">
             {hud.tvmanAbsorbActive && (
@@ -272,13 +277,17 @@ export const BottomHud: React.FC<BottomHudProps> = ({
             const isTvmanAbsorbActive = charId === 'tvman' && idx === 7 && Boolean(hud.tvmanAbsorbActive);
             const isBruteAssistUsed = charId === 'brute' && idx === 4 && Boolean(hud.bruteAssistUsed);
             const isClockTimeStopActive = charId === 'clockman' && idx === 1 && (hud.clockmanTimeStopRemaining ?? 0) > 0;
+            const isExecEnergyBlockToggleOn =
+              charId === 'executioner' && idx === 5 && Boolean(hud.execEnergyBlockActive);
             const isToggleActive =
               isSpeakerCoreToggleOn ||
               isInjuredSpeakerCoreToggleOn ||
               isInjuredTitanLaserToggleOn ||
-              isInjuredAbsorbToggleOn;
+              isInjuredAbsorbToggleOn ||
+              isExecEnergyBlockToggleOn;
             const isJetpackRestricted =
               (charId === 'speakerman' && Boolean(hud.speakermanJetpackActive) && idx !== 2 && idx !== 4) ||
+              (charId === 'executioner' && Boolean(hud.execEnergyBlockActive) && idx !== 5) ||
               (charId === 'injured_titan' && (hud.injuredTitanYouAreMineRemaining ?? 0) > 0) ||
               (charId === 'injured_speakerman' &&
                 ((hud.injuredSpeakermanSoundBlastRemaining ?? 0) > 0 ||
@@ -312,7 +321,8 @@ export const BottomHud: React.FC<BottomHudProps> = ({
                     isSpeakerCoreToggleOn ||
                     isInjuredSpeakerCoreToggleOn ||
                     isInjuredSpeakerChannelActive ||
-                    isYouAreMineActive
+                    isYouAreMineActive ||
+                    isExecEnergyBlockToggleOn
                       ? '#f87171'
                     : isInjuredTitanLaserToggleOn
                       ? '#38bdf8'
@@ -344,7 +354,8 @@ export const BottomHud: React.FC<BottomHudProps> = ({
                   isSpeakerCoreToggleOn ||
                   isInjuredSpeakerCoreToggleOn ||
                   isInjuredSpeakerChannelActive ||
-                  isYouAreMineActive
+                  isYouAreMineActive ||
+                  isExecEnergyBlockToggleOn
                     ? 'ring-2 ring-red-400/60 animate-pulse'
                     : isInjuredTitanLaserToggleOn
                       ? 'ring-2 ring-sky-400/70 animate-pulse'

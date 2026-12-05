@@ -598,10 +598,10 @@ export const CHARACTERS: Record<CharacterId, CharacterDef> = {
     cardBorderActive: 'border-red-500 ring-2 ring-red-500/30',
     buttonBg: 'bg-red-500 hover:bg-red-400 text-white',
     defaultUnlocked: false,
-    coinPrice: 1500,
+    coinPrice: 2500,
     summaryLines: [
       { icon: '🩸', text: 'Коса 70, бросок косы 30/с (10с) и мега-лазер креста 100/с' },
-      { icon: '🌀', text: 'Звуковой взрыв 50 и Астро-катушка 1.5x скорости' },
+      { icon: '🌀', text: 'Звуковой взрыв 50, Астро-катушка и Энерго-блок косы' },
     ],
     skills: [
       {
@@ -653,6 +653,16 @@ export const CHARACTERS: Record<CharacterId, CharacterDef> = {
         icon: '🔴',
         cooldown: 15.0,
         color: '#ef4444',
+      },
+      {
+        id: 'energy_block',
+        slot: 5,
+        name: 'Energy Block (Вкл/Выкл: -50% ск., отражает орбы, хил от лазеров)',
+        shortLabel: 'Энерго-блок',
+        keyHint: 'C/6',
+        icon: '🛡️',
+        cooldown: 0.0,
+        color: '#f87171',
       },
     ],
   },

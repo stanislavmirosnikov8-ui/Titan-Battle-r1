@@ -57,6 +57,7 @@ export interface HudSnapshot {
   maxCooldowns: number[];
   activeSkills?: SkillDef[];
   titanBattleMode?: boolean;
+  execEnergyBlockActive?: boolean;
   tvmanScreenMode?: 'red' | 'orange' | 'white';
   tvmanSwordLost?: boolean;
   tvmanAbsorbActive?: boolean;

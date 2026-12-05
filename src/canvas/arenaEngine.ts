@@ -62,6 +62,7 @@ interface Projectile {
   uncatchableByDetainer?: boolean;
   clockEffect?: 'freeze3' | 'charm10';
   eyeKnifeChecked?: boolean;
+  reflectDamage?: number;
 }
 
 interface ClockShuriken {
@@ -298,6 +299,7 @@ export class ArenaEngine {
   private pExecSlashLungeTimer = 0;
   private pExecSlashLungeVx = 0;
   private pExecSlashLungeVy = 0;
+  private pExecEnergyBlockActive = false;
 
   // Upgrade Titan TV Man state
   private pTvmanSwordLost = false;
@@ -466,6 +468,7 @@ export class ArenaEngine {
   private oppExecScytheThrown = false;
   private oppExecScytheBroken = false;
   private oppExecAstroSpeedActive = false;
+  private oppExecEnergyBlockActive = false;
   private oppTvmanScreenActive = false;
   private oppTvmanCoreLaserActive = false;
   private oppTvmanSpinActive = false;
@@ -802,6 +805,7 @@ export class ArenaEngine {
     this.pExecSlashLungeTimer = 0;
     this.pExecSlashLungeVx = 0;
     this.pExecSlashLungeVy = 0;
+    this.pExecEnergyBlockActive = false;
 
     this.pTvmanSwordLost = false;
     this.pTvmanScreenMode = 'red';
@@ -1148,6 +1152,7 @@ export class ArenaEngine {
     this.pExecScytheLaserWindup = 0;
     this.pExecScytheLaserTimer = 0;
     this.pExecAstroSpeedTimer = 0;
+    this.pExecEnergyBlockActive = false;
     this.pTvmanSwordLost = false;
     this.pTvmanScreenMode = 'red';
     this.pTvmanSpinTimer = 0;
@@ -1501,6 +1506,7 @@ export class ArenaEngine {
     this.oppExecScytheThrown = false;
     this.oppExecScytheBroken = false;
     this.oppExecAstroSpeedActive = false;
+    this.oppExecEnergyBlockActive = false;
     this.oppTvmanScreenMode = opts.opponentCharId === 'tvman' ? 'red' : undefined;
     this.oppTvmanSwordLost = false;
     this.oppTvmanScreenActive = false;
@@ -1561,6 +1567,7 @@ export class ArenaEngine {
     if (typeof state.execScytheThrown === 'boolean') this.oppExecScytheThrown = state.execScytheThrown;
     if (typeof state.execScytheBroken === 'boolean') this.oppExecScytheBroken = state.execScytheBroken;
     if (typeof state.execAstroSpeedActive === 'boolean') this.oppExecAstroSpeedActive = state.execAstroSpeedActive;
+    if (typeof state.execEnergyBlockActive === 'boolean') this.oppExecEnergyBlockActive = state.execEnergyBlockActive;
     if (typeof state.tvmanScreenMode === 'string') this.oppTvmanScreenMode = state.tvmanScreenMode;
     if (typeof state.tvmanSwordLost === 'boolean') this.oppTvmanSwordLost = state.tvmanSwordLost;
     if (typeof state.tvmanScreenActive === 'boolean') this.oppTvmanScreenActive = state.tvmanScreenActive;
@@ -1590,6 +1597,8 @@ export class ArenaEngine {
         if (event.isLaser && this.isPlayerAbsorbingLasers()) {
           const healAmt = Math.max(1, Math.round(amount * 0.85));
           this.healTvmanFromLaser(healAmt);
+        } else if (event.isOrb && this.charId === 'executioner' && this.pExecEnergyBlockActive) {
+          this.sfx.shield();
         } else {
           this.damagePlayer(amount, Number(event.kbx || 0), Number(event.kby || 0), event.srcX, event.srcY);
         }
@@ -1645,6 +1654,7 @@ export class ArenaEngine {
           vy: Number(event.vy ?? 0),
           radius: Number(event.radius ?? 14),
           damage: 0, // Damage comes from attacker's authoritative hit event
+          reflectDamage: typeof event.damage === 'number' && event.damage > 0 ? event.damage : undefined,
           knockback: 0,
           color: String(event.color ?? '#f43f5e'),
           coreColor: String(event.coreColor ?? '#ffe4e6'),
@@ -1718,6 +1728,7 @@ export class ArenaEngine {
         vx: p.vx,
         vy: p.vy,
         radius: p.radius,
+        damage: p.damage,
         color: p.color,
         coreColor: p.coreColor,
         life: p.life,
@@ -1754,6 +1765,7 @@ export class ArenaEngine {
       execScytheThrown: this.pvpOpponentCharId === 'executioner' && this.oppExecScytheThrown,
       execScytheBroken: this.pvpOpponentCharId === 'executioner' && this.oppExecScytheBroken,
       execAstroSpeedActive: this.pvpOpponentCharId === 'executioner' && this.oppExecAstroSpeedActive,
+      execEnergyBlockActive: this.pvpOpponentCharId === 'executioner' && this.oppExecEnergyBlockActive,
       tvmanSwordLost: this.pvpOpponentCharId === 'tvman' && this.oppTvmanSwordLost,
       tvmanScreenMode: this.pvpOpponentCharId === 'tvman' ? (this.oppTvmanScreenMode || 'red') : 'red',
       tvmanScreenActive: this.pvpOpponentCharId === 'tvman' && this.oppTvmanScreenActive,
@@ -2012,20 +2024,36 @@ export class ArenaEngine {
       if (slot === 3 && this.pTvmanCoreLaserTimer > 0) return;
     }
 
+    if (this.charId === 'executioner' && slot === 5 && this.pExecEnergyBlockActive) {
+      this.pExecEnergyBlockActive = false;
+      if (this.pAttackKind === 'energy_block') this.pAttackKind = 'none';
+      this.sfx.modeSwitch(false);
+      this.spawnBurst(this.px, this.py, '#f87171', 10);
+      this.spawnFloatingText(this.px, this.py - 58, '🛡️ ЭНЕРГО-БЛОК ВЫКЛ', '#fca5a5', true);
+      this.emitHud();
+      return;
+    }
+
     if (slot < 0 || slot >= activeSkills.length) return;
     if (!Number.isFinite(activeCooldowns[slot]) || activeCooldowns[slot] > 0) return;
 
     if (this.charId === 'executioner') {
       if (
-        (slot === 1 || slot === 2) &&
+        (slot === 1 || slot === 2 || slot === 5) &&
         (this.pExecScytheBroken ||
           this.pExecScytheFlightState !== 'held' ||
           this.pExecScytheLaserWindup > 0 ||
           this.pExecScytheLaserTimer > 0)
       ) {
-        if (this.pExecScytheFlightState !== 'held' && !this.pExecScytheBroken) {
+        if (this.pExecScytheBroken) {
+          this.spawnFloatingText(this.px, this.py - 56, '💔 КОСА СЛОМАНА!', '#f87171');
+        } else if (this.pExecScytheFlightState !== 'held') {
           this.spawnFloatingText(this.px, this.py - 56, 'КОСА В ПОЛЁТЕ!', '#f87171');
         }
+        return;
+      }
+      if (slot !== 5 && this.pExecEnergyBlockActive) {
+        this.spawnFloatingText(this.px, this.py - 56, 'ЭНЕРГО-БЛОК АКТИВЕН (C/6 ВЫКЛ)!', '#f87171');
         return;
       }
     }
@@ -2427,6 +2455,31 @@ export class ArenaEngine {
           maxLife: 0.3,
         });
         this.spawnFloatingText(this.px, this.py - 58, '🔴 АСТРО СКОРОСТЬ ×1.5 (7с)', '#ef4444', true);
+      } else if (slot === 5) {
+        // Energy Block - вкл/выкл раскручивания косы. Когда активен: -50% скорости, нельзя атаковать, орбы летят обратно во врага, лазеры хилят
+        this.pExecEnergyBlockActive = true;
+        this.sfx.modeSwitch(true);
+        this.sfx.hammerSpin();
+        this.pAttackKind = 'energy_block';
+        this.pCastAnim = 0.65;
+        this.spawnBurst(this.px, this.py, '#ef4444', 18);
+        this.shockwaves.push({
+          x: this.px,
+          y: this.py,
+          radius: 18,
+          maxRadius: 120,
+          color: '#ef4444',
+          life: 0.28,
+          maxLife: 0.28,
+        });
+        this.spawnFloatingText(
+          this.px,
+          this.py - 58,
+          '🛡️ ЭНЕРГО-БЛОК ВКЛ',
+          '#f87171',
+          true
+        );
+        this.emitHud();
       }
     } else if (this.charId === 'tvman') {
       if (slot === 0) {
@@ -3762,6 +3815,7 @@ export class ArenaEngine {
           : 0,
       execScytheLaserActive: this.charId === 'executioner' && this.pExecScytheLaserTimer > 0,
       execAstroSpeedActive: this.charId === 'executioner' && this.pExecAstroSpeedTimer > 0,
+      execEnergyBlockActive: this.charId === 'executioner' && this.pExecEnergyBlockActive,
       execSoundBlastAnim: this.charId === 'executioner' ? this.pExecSoundBlastAnim : 0,
       tvmanSwordLost: this.charId === 'tvman' && this.pTvmanSwordLost,
       tvmanHandTeleportHideArm: this.charId === 'tvman' && this.pTvmanPortalTimer > 0,
@@ -4493,6 +4547,7 @@ export class ArenaEngine {
     this.pExecScytheLaserWindup = 0;
     this.pExecScytheLaserTimer = 0;
     this.pExecScytheSpinTimer = 0;
+    this.pExecEnergyBlockActive = false;
     if (!this.pExecScytheBroken) {
       this.pExecScytheFlightState = 'held';
     }
@@ -4543,7 +4598,7 @@ export class ArenaEngine {
     kby: number,
     color: string,
     isLaser = false,
-    options?: { bypassTimeStop?: boolean; bypassCharm?: boolean }
+    options?: { bypassTimeStop?: boolean; bypassCharm?: boolean; isOrb?: boolean }
   ) {
     if (!this.running) return;
     if (!this.isPvpMode && this.enemyId === 'astroufo' && this.eAstroPhase === 'cutscene') return;
@@ -4565,6 +4620,26 @@ export class ArenaEngine {
 
     if (this.isPvpMode && targetKey === 'main') {
       if (this.eHp <= 0) return;
+      if (this.pvpOpponentCharId === 'executioner' && this.oppExecEnergyBlockActive && options?.isOrb) {
+        this.sfx.shield();
+        this.spawnBurst(this.ex, this.ey, '#ef4444', 10);
+        this.spawnFloatingText(this.ex, this.ey - this.eRadius - 14, '🛡️ ОТРАЖЕНО!', '#fca5a5');
+        return;
+      }
+      if (this.pvpOpponentCharId === 'executioner' && this.oppExecEnergyBlockActive && isLaser) {
+        this.onPvpEvent?.({
+          kind: 'hit',
+          amount,
+          kbx: 0,
+          kby: 0,
+          color,
+          isLaser: true,
+          srcX: this.px,
+          srcY: this.py,
+        });
+        this.spawnBurst(this.ex, this.ey, '#4ade80', 5);
+        return;
+      }
       this.oppLastDealtHitTime = performance.now();
       this.eHp = Math.max(0, this.eHp - amount);
       this.damageDealt += amount;
@@ -4587,6 +4662,7 @@ export class ArenaEngine {
         kby,
         color,
         isLaser,
+        isOrb: Boolean(options?.isOrb),
         srcX: this.px,
         srcY: this.py,
       });
@@ -4728,7 +4804,8 @@ export class ArenaEngine {
   private isPlayerAbsorbingLasers(): boolean {
     return (
       (this.charId === 'tvman' && this.pTvmanAbsorbTimer > 0) ||
-      ((this.charId === 'injured_tvman' || this.charId === 'injured_titan') && this.pInjuredAbsorbActive)
+      ((this.charId === 'injured_tvman' || this.charId === 'injured_titan') && this.pInjuredAbsorbActive) ||
+      (this.charId === 'executioner' && this.pExecEnergyBlockActive)
     );
   }
 
@@ -4741,6 +4818,13 @@ export class ArenaEngine {
         this.pRadius * this.pScaleMultiplier,
         this.getPlayerSpriteOpts()
       );
+    }
+    if (this.charId === 'executioner' && this.pExecEnergyBlockActive) {
+      const facingDir = Math.cos(this.pAngle) < -0.05 ? -1 : 1;
+      return {
+        x: this.px + facingDir * this.pRadius * 0.85,
+        y: this.py - this.pRadius * 0.08,
+      };
     }
     return this.getPlayerCorePos();
   }
@@ -5172,6 +5256,7 @@ export class ArenaEngine {
           execScytheThrown: myOpts.execScytheThrown,
           execScytheBroken: myOpts.execScytheBroken,
           execAstroSpeedActive: myOpts.execAstroSpeedActive,
+          execEnergyBlockActive: myOpts.execEnergyBlockActive,
           tvmanScreenMode: myOpts.tvmanScreenMode,
           tvmanSwordLost: myOpts.tvmanSwordLost,
           tvmanScreenActive: myOpts.tvmanScreenActive,
@@ -5420,6 +5505,35 @@ export class ArenaEngine {
       }
     }
 
+    if (this.charId === 'executioner' && this.pExecEnergyBlockActive) {
+      if (
+        this.pExecScytheBroken ||
+        this.pExecScytheFlightState !== 'held' ||
+        this.pExecScytheLaserWindup > 0 ||
+        this.pExecScytheLaserTimer > 0
+      ) {
+        this.pExecEnergyBlockActive = false;
+        this.emitHud();
+      } else {
+        currentSpeed *= 0.5;
+        if (Math.random() < 0.45) {
+          const shieldPt = this.getLaserAbsorbPoint();
+          const sparkAng = Math.random() * Math.PI * 2;
+          const r = this.pRadius * (0.72 + Math.random() * 0.48);
+          this.addParticle({
+            x: shieldPt.x + Math.cos(sparkAng) * r,
+            y: shieldPt.y + Math.sin(sparkAng) * r,
+            vx: -Math.sin(sparkAng) * 145 + Math.cos(sparkAng) * 26,
+            vy: Math.cos(sparkAng) * 145 + Math.sin(sparkAng) * 26,
+            size: 3 + Math.random() * 3,
+            color: Math.random() > 0.35 ? '#ef4444' : '#fecaca',
+            life: 0.2,
+            maxLife: 0.2,
+          });
+        }
+      }
+    }
+
     if (this.pExecScytheLaserWindup > 0) {
       this.pExecScytheLaserWindup -= dt;
       currentSpeed *= 0.35;
@@ -5514,9 +5628,11 @@ export class ArenaEngine {
       if (this.pExecScytheLaserTimer <= 0) {
         this.pExecScytheLaserTimer = 0;
         this.pExecScytheBroken = true;
+        this.pExecEnergyBlockActive = false;
         this.pExecScytheFlightState = 'held';
         this.cooldowns[1] = Infinity;
         this.cooldowns[2] = Infinity;
+        this.cooldowns[5] = Infinity;
         this.cooldowns[0] = Math.min(this.cooldowns[0], 0.15);
         this.sfx.explosion(0.35);
         this.screenShake = Math.min(14, this.screenShake + 7);
@@ -8474,7 +8590,9 @@ export class ArenaEngine {
                 p.damage,
                 Math.cos(ang) * p.knockback,
                 Math.sin(ang) * p.knockback,
-                p.color
+                p.color,
+                false,
+                { isOrb: p.kind === 'orb' || p.kind === 'bolt' }
               );
               if (p.clockEffect === 'freeze3') {
                 if (target.key === 'ally') {
@@ -8554,6 +8672,71 @@ export class ArenaEngine {
           }
         }
         if (hitShuriken) continue;
+        if (
+          (p.kind === 'orb' || p.kind === 'bolt') &&
+          this.charId === 'executioner' &&
+          this.pExecEnergyBlockActive &&
+          Math.hypot(p.x - this.px, p.y - this.py) <= p.radius + this.pRadius + 34
+        ) {
+          const target = this.getNearestLivingTarget();
+          const hasTarget = this.getLivingTargets().length > 0;
+          const retAng = hasTarget
+            ? Math.atan2(target.y - p.y, target.x - p.x)
+            : Math.atan2(-p.vy, -p.vx);
+          const curSpd = Math.hypot(p.vx, p.vy);
+          const retSpd = Math.max(780, curSpd * 1.4);
+          const reflectDmg = Math.max(30, p.reflectDamage ?? p.damage);
+          p.fromPlayer = true;
+          p.damage = reflectDmg;
+          p.knockback = Math.max(240, p.knockback);
+          p.vx = Math.cos(retAng) * retSpd;
+          p.vy = Math.sin(retAng) * retSpd;
+          p.x += Math.cos(retAng) * 14;
+          p.y += Math.sin(retAng) * 14;
+          p.life = Math.max(p.life, 2.4);
+          p.uncatchableByDetainer = true;
+          p.color = '#ef4444';
+          p.coreColor = '#fecaca';
+          p.kind = 'orb';
+          this.sfx.shield();
+          this.sfx.orb();
+          this.screenShake = Math.min(10, this.screenShake + 3);
+          this.shockwaves.push({
+            x: p.x,
+            y: p.y,
+            radius: 10,
+            maxRadius: 68,
+            color: '#ef4444',
+            life: 0.24,
+            maxLife: 0.24,
+          });
+          this.spawnBurst(p.x, p.y, '#ef4444', 12);
+          this.spawnFloatingText(
+            this.px,
+            this.py - this.pRadius - 22,
+            '🛡️ ОТРАЖЕНО!',
+            '#fca5a5',
+            true
+          );
+          if (this.isPvpMode) {
+            this.onPvpEvent?.({
+              kind: 'visual_projectile',
+              x: p.x,
+              y: p.y,
+              vx: p.vx,
+              vy: p.vy,
+              radius: p.radius,
+              damage: p.damage,
+              color: p.color,
+              coreColor: p.coreColor,
+              life: p.life,
+              splashRadius: p.splashRadius,
+              projKind: p.kind,
+              spinAngle: p.spinAngle,
+            });
+          }
+          continue;
+        }
         if (
           p.kind === 'orb' &&
           (this.charId === 'injured_tvman' || this.charId === 'injured_titan') &&
@@ -9093,6 +9276,7 @@ export class ArenaEngine {
           execScytheThrown: this.charId === 'executioner' && this.pExecScytheFlightState !== 'held',
           execScytheBroken: this.charId === 'executioner' && this.pExecScytheBroken,
           execAstroSpeedActive: this.charId === 'executioner' && this.pExecAstroSpeedTimer > 0,
+          execEnergyBlockActive: this.charId === 'executioner' && this.pExecEnergyBlockActive,
           tvmanSwordLost: this.charId === 'tvman' && this.pTvmanSwordLost,
           tvmanScreenMode: this.charId === 'tvman' ? this.pTvmanScreenMode : 'red',
           tvmanSpinActive: this.charId === 'tvman' && this.pTvmanSpinTimer > 0,
@@ -10443,6 +10627,7 @@ export class ArenaEngine {
       ),
       activeSkills,
       titanBattleMode: this.charId === 'titan' && this.pTitanBattleMode,
+      execEnergyBlockActive: this.charId === 'executioner' && this.pExecEnergyBlockActive,
       tvmanScreenMode: this.charId === 'tvman' ? this.pTvmanScreenMode : undefined,
       tvmanSwordLost: this.charId === 'tvman' && this.pTvmanSwordLost,
       tvmanAbsorbActive: this.charId === 'tvman' && this.pTvmanAbsorbTimer > 0,

@@ -766,6 +766,19 @@ export const SkillIcon: React.FC<SkillIconProps> = ({
           </svg>
         );
 
+      case 'energy_block':
+        // Executioner: Spinning scythe energy block shield
+        return (
+          <svg viewBox="0 0 32 32" className={className} style={glowStyle} fill="none">
+            <circle cx="16" cy="16" r="12" fill="#450a0a" fillOpacity="0.65" stroke="#ef4444" strokeWidth="1.6" strokeDasharray="5 2.5" />
+            <circle cx="16" cy="16" r="8.5" stroke="#fca5a5" strokeWidth="1.2" strokeOpacity="0.85" />
+            <path d="M9 11c5-5 13-3 15 3-4-2-9-1-12 2" stroke="#f87171" strokeWidth="2.1" strokeLinecap="round" />
+            <path d="M23 21c-5 5-13 3-15-3 4 2 9 1 12-2" stroke="#f87171" strokeWidth="2.1" strokeLinecap="round" />
+            <path d="M11 21L21 11" stroke="#fecaca" strokeWidth="2" strokeLinecap="round" />
+            <circle cx="16" cy="16" r="2.6" fill="#fef2f2" stroke="#dc2626" strokeWidth="1.2" />
+          </svg>
+        );
+
       default:
         // Graceful fallback: high-contrast emoji if no SVG match
         return <span className="text-base sm:text-lg leading-none">{fallbackEmoji ?? '⚔️'}</span>;

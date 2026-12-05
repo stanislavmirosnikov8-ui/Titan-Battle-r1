@@ -40,7 +40,8 @@ export type AttackAnimKind =
   | 'clock_shurikens'
   | 'clock_time_skip'
   | 'clock_self_heal'
-  | 'flame';
+  | 'flame'
+  | 'energy_block';
 
 export interface DetainerHeldOrbVisual {
   slot: 0 | 1 | 2;
@@ -92,6 +93,7 @@ export interface SpriteRenderOptions {
   execScytheLaserCharge?: number;
   execScytheLaserActive?: boolean;
   execAstroSpeedActive?: boolean;
+  execEnergyBlockActive?: boolean;
   execSoundBlastAnim?: number;
   tvmanSwordLost?: boolean;
   tvmanHandTeleportHideArm?: boolean;
@@ -642,6 +644,7 @@ function computeHeroPose(
     execScytheLaserCharge?: number;
     execScytheLaserActive?: boolean;
     execAstroSpeedActive?: boolean;
+    execEnergyBlockActive?: boolean;
     execSoundBlastAnim?: number;
     tvmanSwordLost?: boolean;
     tvmanHandTeleportHideArm?: boolean;
@@ -682,6 +685,7 @@ function computeHeroPose(
     execScytheLaserCharge = 0,
     execScytheLaserActive = false,
     execAstroSpeedActive = false,
+    execEnergyBlockActive = false,
     execSoundBlastAnim = 0,
     tvmanSpinActive = false,
     tvmanScreenActive = false,
@@ -767,6 +771,8 @@ function computeHeroPose(
     bodyLean = 0.28 * swingWave;
   } else if (charId === 'executioner' && execSoundBlastAnim > 0) {
     bodyLean = -0.14 * Math.sin(execSoundBlastAnim * Math.PI);
+  } else if (charId === 'executioner' && execEnergyBlockActive) {
+    bodyLean = 0.09 + Math.sin(time * 16) * 0.015;
   } else if (charId === 'executioner' && execAstroSpeedActive) {
     bodyLean = isMoving ? 0.26 + Math.sin(walkPhase * 2) * 0.04 : 0.08;
   } else if (charId === 'executioner' && isMoving) {
@@ -1013,6 +1019,12 @@ function computeHeroPose(
       0.08 * (1 - raise);
     backArmThrust = 10 * raise;
     frontArmAngle = -0.38 * raise;
+  } else if (charId === 'executioner' && execEnergyBlockActive) {
+    // Hold Left-Hand Scythe outstretched forward spinning rapidly as a crimson energy shield
+    backArmAngle = -1.44 + Math.sin(time * 24) * 0.035;
+    backArmThrust = 18;
+    frontArmAngle = -0.42 + Math.sin(time * 14) * 0.04;
+    frontArmThrust = -4;
   } else if (charId === 'executioner' && attackKind === 'scythe_slash' && attackSwing > 0) {
     // Epic Left-hand reaper overhead coil-back -> explosive 268° forward cleave!
     const prog = 1 - attackSwing;
@@ -1496,6 +1508,7 @@ export function getHeroHandWorldPositions(
     execScytheLaserCharge: opts.execScytheLaserCharge ?? 0,
     execScytheLaserActive: opts.execScytheLaserActive ?? false,
     execAstroSpeedActive: opts.execAstroSpeedActive ?? false,
+    execEnergyBlockActive: opts.execEnergyBlockActive ?? false,
     execSoundBlastAnim: opts.execSoundBlastAnim ?? 0,
     tvmanSwordLost: opts.tvmanSwordLost ?? false,
     tvmanHandTeleportHideArm: opts.tvmanHandTeleportHideArm ?? false,
@@ -1604,6 +1617,7 @@ export function getExecutionerCrossWorldPos(
     execScytheLaserCharge: chargeRatio,
     execScytheLaserActive: laserActive,
     execAstroSpeedActive: opts.execAstroSpeedActive ?? false,
+    execEnergyBlockActive: opts.execEnergyBlockActive ?? false,
     execSoundBlastAnim: opts.execSoundBlastAnim ?? 0,
   });
   const loaded = getLoadedSprite('executioner');
@@ -1874,6 +1888,7 @@ function drawArticulatedHero(
     execScytheLaserCharge?: number;
     execScytheLaserActive?: boolean;
     execAstroSpeedActive?: boolean;
+    execEnergyBlockActive?: boolean;
     execSoundBlastAnim?: number;
     tvmanSwordLost?: boolean;
     tvmanHandTeleportHideArm?: boolean;
@@ -1922,6 +1937,7 @@ function drawArticulatedHero(
     execScytheLaserCharge = 0,
     execScytheLaserActive = false,
     execAstroSpeedActive = false,
+    execEnergyBlockActive = false,
     execSoundBlastAnim = 0,
     tvmanSwordLost = false,
     tvmanHandTeleportHideArm = false,
@@ -1965,6 +1981,7 @@ function drawArticulatedHero(
     execScytheLaserCharge,
     execScytheLaserActive,
     execAstroSpeedActive,
+    execEnergyBlockActive,
     execSoundBlastAnim,
     tvmanSwordLost,
     tvmanHandTeleportHideArm,
@@ -3354,18 +3371,98 @@ function drawArticulatedHero(
     ctx.translate(ox + torsoLeftX * scale + backArmThrust, shoulderY);
     ctx.rotate(backArmAngle);
     ctx.translate(backBlasterLocalX, blasterLocalY);
-    drawExecutionerScythe(ctx, radius * 2.05, scytheRot, {
-      crossForm: isCrossForm,
-      chargeRatio: execScytheLaserCharge,
-      laserActive: execScytheLaserActive,
-      glowAlpha: scytheGlow,
-      time,
-    });
-    if (attackKind === 'scythe_slash' && attackSwing > 0.12) {
-      const prog = 1 - attackSwing;
-      drawFastGlow(ctx, -radius * 0.35, radius * 0.45, radius * 0.68 * attackSwing, '#ef4444', alphaOverride * 0.95);
-      if (prog < 0.32) {
-        drawStarFlare(ctx, -radius * 0.35, radius * 0.45, radius * 0.56 * (prog / 0.32 + 0.3), '#fecaca', alphaOverride * 0.9);
+    if (execEnergyBlockActive && !isCrossForm && execScytheLaserCharge <= 0) {
+      // Shift spin center slightly ahead of left hand and render rapid spinning scythe + crimson shield rotor
+      ctx.translate(0, radius * 0.28);
+      const spinAngle = time * 26;
+      const pulse = 0.92 + Math.sin(time * 18) * 0.08;
+      const shieldR = radius * 1.16 * pulse;
+
+      // Translucent crimson energy barrier disc
+      ctx.save();
+      const discGrad = ctx.createRadialGradient(0, 0, shieldR * 0.12, 0, 0, shieldR);
+      discGrad.addColorStop(0, 'rgba(254, 202, 202, 0.28)');
+      discGrad.addColorStop(0.55, 'rgba(239, 68, 68, 0.22)');
+      discGrad.addColorStop(0.88, 'rgba(220, 38, 38, 0.42)');
+      discGrad.addColorStop(1, 'rgba(239, 68, 68, 0)');
+      ctx.fillStyle = discGrad;
+      ctx.beginPath();
+      ctx.arc(0, 0, shieldR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Blazing additive spinning blade motion-blur trails
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = '#dc2626';
+      ctx.globalAlpha = 0.78 * alphaOverride;
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      ctx.arc(0, 0, shieldR * 0.94, spinAngle, spinAngle + Math.PI * 1.45);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#ef4444';
+      ctx.globalAlpha = 0.7 * alphaOverride;
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.arc(0, 0, shieldR * 0.8, spinAngle + Math.PI * 0.7, spinAngle + Math.PI * 1.95);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#fecaca';
+      ctx.globalAlpha = 0.88 * alphaOverride;
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.arc(0, 0, shieldR * 0.98, spinAngle + Math.PI, spinAngle + Math.PI * 1.72);
+      ctx.stroke();
+
+      // Outer tactical dashed counter-rotating energy ring
+      ctx.save();
+      ctx.rotate(-time * 8);
+      ctx.setLineDash([10, 7]);
+      ctx.strokeStyle = '#f87171';
+      ctx.globalAlpha = 0.72 * alphaOverride;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(0, 0, shieldR * 1.07, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+      ctx.restore();
+
+      drawFastGlow(ctx, 0, 0, radius * 1.48, '#ef4444', (0.62 + Math.sin(time * 22) * 0.14) * alphaOverride);
+      drawExecutionerScythe(ctx, radius * 2.12, spinAngle, {
+        crossForm: false,
+        spinAroundCenter: true,
+        glowAlpha: 0.95,
+        time,
+      });
+      drawStarFlare(ctx, 0, 0, radius * 0.42 * pulse, '#fecaca', 0.88 * alphaOverride);
+
+      // Orbiting bright crimson energy sparks on the rim
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (let s = 0; s < 4; s++) {
+        const a = spinAngle * 1.15 + (s * Math.PI) / 2;
+        const sx = Math.cos(a) * shieldR * 0.96;
+        const sy = Math.sin(a) * shieldR * 0.96;
+        ctx.fillStyle = s % 2 === 0 ? '#fecaca' : '#ef4444';
+        ctx.beginPath();
+        ctx.arc(sx, sy, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    } else {
+      drawExecutionerScythe(ctx, radius * 2.05, scytheRot, {
+        crossForm: isCrossForm,
+        chargeRatio: execScytheLaserCharge,
+        laserActive: execScytheLaserActive,
+        glowAlpha: scytheGlow,
+        time,
+      });
+      if (attackKind === 'scythe_slash' && attackSwing > 0.12) {
+        const prog = 1 - attackSwing;
+        drawFastGlow(ctx, -radius * 0.35, radius * 0.45, radius * 0.68 * attackSwing, '#ef4444', alphaOverride * 0.95);
+        if (prog < 0.32) {
+          drawStarFlare(ctx, -radius * 0.35, radius * 0.45, radius * 0.56 * (prog / 0.32 + 0.3), '#fecaca', alphaOverride * 0.9);
+        }
       }
     }
     ctx.restore();
@@ -3458,6 +3555,7 @@ export function drawHeroSprite(
     execScytheLaserCharge = 0,
     execScytheLaserActive = false,
     execAstroSpeedActive = false,
+    execEnergyBlockActive = false,
     execSoundBlastAnim = 0,
     tvmanSwordLost = false,
     tvmanHandTeleportHideArm = false,
@@ -3500,6 +3598,7 @@ export function drawHeroSprite(
     execScytheLaserCharge,
     execScytheLaserActive,
     execAstroSpeedActive,
+    execEnergyBlockActive,
     execSoundBlastAnim,
     tvmanSwordLost,
     tvmanHandTeleportHideArm,
@@ -3550,15 +3649,27 @@ export function drawHeroSprite(
     ctx.ellipse(0, radius * 1.12, radius * 0.9 * shadowScale, radius * 0.32, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Executioner crimson reaper ground aura on march & slash
-    if (charId === 'executioner' && (isMoving || (attackKind === 'scythe_slash' && attackSwing > 0) || execAstroSpeedActive)) {
-      const pulse = 0.75 + Math.abs(Math.sin(walkPhase)) * 0.35;
+    // Executioner crimson reaper ground aura on march, slash, or active Energy Block
+    if (charId === 'executioner' && (isMoving || (attackKind === 'scythe_slash' && attackSwing > 0) || execAstroSpeedActive || execEnergyBlockActive)) {
+      const pulse = execEnergyBlockActive
+        ? 1.05 + Math.sin(time * 16) * 0.08
+        : 0.75 + Math.abs(Math.sin(walkPhase)) * 0.35;
       ctx.save();
-      ctx.strokeStyle = `rgba(239, 68, 68, ${execAstroSpeedActive ? 0.65 : isMoving ? 0.38 * pulse : 0.55 * attackSwing})`;
-      ctx.lineWidth = execAstroSpeedActive ? 2.6 : 2;
+      ctx.strokeStyle = `rgba(239, 68, 68, ${execEnergyBlockActive ? 0.85 : execAstroSpeedActive ? 0.65 : isMoving ? 0.38 * pulse : 0.55 * attackSwing})`;
+      ctx.lineWidth = execEnergyBlockActive ? 3.2 : execAstroSpeedActive ? 2.6 : 2;
       ctx.beginPath();
-      ctx.ellipse(0, radius * 1.1, radius * (0.98 * pulse), radius * (0.34 * pulse), 0, 0, Math.PI * 2);
+      ctx.ellipse(0, radius * 1.1, radius * (execEnergyBlockActive ? 1.24 * pulse : 0.98 * pulse), radius * (execEnergyBlockActive ? 0.44 * pulse : 0.34 * pulse), 0, 0, Math.PI * 2);
       ctx.stroke();
+      if (execEnergyBlockActive) {
+        ctx.strokeStyle = 'rgba(254, 202, 202, 0.42)';
+        ctx.fillStyle = 'rgba(220, 38, 38, 0.08)';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([12, 8]);
+        ctx.beginPath();
+        ctx.arc(0, 0, radius * 1.38 * pulse, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
       ctx.restore();
     }
   }
@@ -3847,6 +3958,7 @@ export function drawHeroSprite(
       execScytheLaserCharge,
       execScytheLaserActive,
       execAstroSpeedActive,
+      execEnergyBlockActive,
       execSoundBlastAnim,
       tvmanSwordLost,
       tvmanHandTeleportHideArm,

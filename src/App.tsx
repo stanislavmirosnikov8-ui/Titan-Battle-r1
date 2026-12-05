@@ -930,7 +930,7 @@ export default function App() {
         engine.triggerSkill(3);
       } else if (e.code === 'Digit5' || e.code === 'KeyF' || e.code === 'Space') {
         engine.triggerSkill(4);
-      } else if (e.code === 'Digit6' || e.code === 'KeyC') {
+      } else if (e.code === 'Digit6' || e.code === 'KeyC' || e.code === 'KeyT') {
         engine.triggerSkill(5);
       } else if (e.code === 'Digit7' || e.code === 'KeyX') {
         engine.triggerSkill(6);
