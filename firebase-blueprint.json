@@ -54,6 +54,26 @@
           "type": "boolean",
           "description": "Whether the Мастер Камер achievement is completed."
         },
+        "speakermanDamage": {
+          "type": "integer",
+          "description": "Cumulative damage dealt as Upgrade Titan Speaker Man for the Перегруженный Спикер achievement (10,000 target)."
+        },
+        "scientistKilledByTitan": {
+          "type": "integer",
+          "description": "Number of Scientist Toilet victories as Upgrade Titan Camera Man (2 target)."
+        },
+        "scientistKilledByTvman": {
+          "type": "integer",
+          "description": "Number of Scientist Toilet victories as Upgrade Titan TV Man (5 target)."
+        },
+        "gman4KilledAny": {
+          "type": "integer",
+          "description": "Number of G-T 4.0 victories as any character (5 target)."
+        },
+        "speakermanAchievementUnlocked": {
+          "type": "boolean",
+          "description": "Whether the Перегруженный Спикер achievement is completed or skipped (unlocks purchase of Injured Overloaded Upgrade Titan Speaker Man)."
+        },
         "playtimeSeconds": {
           "type": "integer",
           "description": "Cumulative active playtime in seconds (3600 unlocks Titan Clock Man)."
@@ -89,6 +109,11 @@
         "titanDamage",
         "juggernautKilledByTitan",
         "titanAchievementUnlocked",
+        "speakermanDamage",
+        "scientistKilledByTitan",
+        "scientistKilledByTvman",
+        "gman4KilledAny",
+        "speakermanAchievementUnlocked",
         "playtimeSeconds",
         "claimedGrantIds",
         "schemaVersion",

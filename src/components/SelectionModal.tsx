@@ -8,6 +8,11 @@ import {
   UserProfile,
   isTvmanAchievementUnlocked,
   isInjuredTitanAchievementUnlocked,
+  isInjuredSpeakermanAchievementUnlocked,
+  loadScientistKilledByTitan,
+  loadScientistKilledByTvman,
+  loadGman4KilledAny,
+  loadSpeakermanDamage,
 } from '../utils/userProfile';
 
 interface PreviewCanvasProps {
@@ -148,6 +153,7 @@ interface SelectionModalProps {
   onStartBattle: () => void;
   onToggleLandscape: () => void;
   onUnlockChar: (charId: CharacterId) => void;
+  onSkipInjuredSpeakermanQuest?: () => void;
   onOpenSecretCode: () => void;
   onOpenAchievements: () => void;
   onOpenSettings?: () => void;
@@ -173,6 +179,7 @@ export const SelectionModal: React.FC<SelectionModalProps> = ({
   onStartBattle,
   onToggleLandscape,
   onUnlockChar,
+  onSkipInjuredSpeakermanQuest,
   onOpenSecretCode,
   onOpenAchievements,
   onOpenSettings,
@@ -189,7 +196,7 @@ export const SelectionModal: React.FC<SelectionModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-40 bg-slate-950/90 bg-tactical-grid backdrop-blur-sm flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 sm:gap-4 p-2 sm:p-4 overflow-y-auto sm:overflow-hidden">
-      {/* Left Side: Animated Titan Trio Diorama (Upgrade Titan Cameraman + Upgrade Titan Speaker Man + Upgrade Titan TV Man, equal height) */}
+      {/* Left Side: Animated Injured Titan Trio Diorama (Injured Upgrade Titan Cameraman + Injured Overloaded Upgrade Titan Speaker Man + Injured Upgrade Titan TV Man, equal height) */}
       <div className="relative w-full sm:w-[40%] lg:w-[44%] h-44 sm:h-[88vh] shrink-0 flex items-center justify-center pointer-events-none">
         <LobbyDioramaCanvas articulatedKnees={articulatedKnees} maxFps={maxFps} />
       </div>
@@ -419,6 +426,96 @@ export const SelectionModal: React.FC<SelectionModalProps> = ({
                       </div>
                     );
                   })()}
+
+                  {char.id === 'speakerman' &&
+                    (() => {
+                      const uid = userProfile?.id ?? 'guest';
+                      const isOverloadedUnlocked = Boolean(unlockedChars['injured_speakerman']);
+                      const isQuestDone = isInjuredSpeakermanAchievementUnlocked(uid);
+                      const overloadedPrice = 17500;
+                      const skipPrice = 15000;
+                      const canAffordOverloaded = coins >= overloadedPrice;
+                      const canSkipQuest = coins >= skipPrice;
+                      const sciTitan = Math.min(2, loadScientistKilledByTitan(uid));
+                      const sciTv = Math.min(5, loadScientistKilledByTvman(uid));
+                      const gt4 = Math.min(5, loadGman4KilledAny(uid));
+                      const spDmg = Math.min(10000, loadSpeakermanDamage(uid));
+                      return (
+                        <div className="mb-1 pt-2 border-t border-rose-500/35">
+                          {isOverloadedUnlocked ? (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onSelectCharAndPlay('injured_speakerman');
+                              }}
+                              className="arcade-btn w-full py-1.5 bg-rose-600 hover:bg-rose-500 border border-rose-300 text-white font-display text-[11px] leading-tight tracking-wide uppercase cursor-pointer"
+                            >
+                              ▶ ИГРАТЬ (Injured Overloaded Speaker Man)
+                            </button>
+                          ) : isQuestDone ? (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onUnlockChar('injured_speakerman');
+                              }}
+                              disabled={!canAffordOverloaded}
+                              className={`arcade-btn w-full py-1.5 font-display text-[11px] leading-tight tracking-wide uppercase flex flex-wrap items-center justify-center gap-1 ${
+                                canAffordOverloaded
+                                  ? 'bg-amber-400 hover:bg-amber-300 text-slate-950 cursor-pointer'
+                                  : 'bg-slate-800 border border-slate-600 text-slate-400 cursor-not-allowed'
+                              }`}
+                            >
+                              <span>🔓 КУПИТЬ Injured Overloaded Speaker</span>
+                              <span className="font-mono-num font-black">({overloadedPrice} 🪙)</span>
+                            </button>
+                          ) : (
+                            <div
+                              onClick={(e) => e.stopPropagation()}
+                              className="bg-rose-950/35 border border-rose-500/40 p-1.5 text-[10px] space-y-1"
+                            >
+                              <div className="flex items-center justify-between gap-1 text-rose-200 font-display font-bold">
+                                <span className="truncate">🔒 Injured Overloaded Speaker</span>
+                                <span className="font-mono-num text-amber-300 shrink-0">17500 🪙</span>
+                              </div>
+                              <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 text-[9.5px] font-mono-num text-slate-300">
+                                <span className={sciTitan >= 2 ? 'text-emerald-300' : ''}>
+                                  Sci (UTCM): {sciTitan}/2
+                                </span>
+                                <span className={sciTv >= 5 ? 'text-emerald-300' : ''}>
+                                  Sci (UTTVM): {sciTv}/5
+                                </span>
+                                <span className={gt4 >= 5 ? 'text-emerald-300' : ''}>
+                                  G-T 4.0: {gt4}/5
+                                </span>
+                                <span className={spDmg >= 10000 ? 'text-emerald-300' : ''}>
+                                  Урон: {spDmg}/10k
+                                </span>
+                              </div>
+                              {onSkipInjuredSpeakermanQuest && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onSkipInjuredSpeakermanQuest();
+                                  }}
+                                  disabled={!canSkipQuest}
+                                  className={`arcade-btn w-full py-1 font-display text-[10px] uppercase flex items-center justify-center gap-1 ${
+                                    canSkipQuest
+                                      ? 'bg-amber-400 hover:bg-amber-300 text-slate-950 cursor-pointer'
+                                      : 'bg-slate-800 border border-slate-600 text-slate-400 cursor-not-allowed'
+                                  }`}
+                                >
+                                  <span>⏩ Скипнуть квест</span>
+                                  <span className="font-mono-num font-black">({skipPrice} 🪙)</span>
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
 
                   {char.id === 'clockman' && !isUnlocked && (() => {
                     const mins = Math.floor(Math.min(CLOCKMAN_UNLOCK_PLAYTIME_SECONDS, playtimeSeconds) / 60);

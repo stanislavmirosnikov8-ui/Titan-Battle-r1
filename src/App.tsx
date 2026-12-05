@@ -61,6 +61,12 @@ import {
   markDetainerKilledByTitan,
   isInjuredTitanAchievementUnlocked,
   unlockInjuredTitanAchievement,
+  addSpeakermanDamage,
+  addScientistKilledByTitan,
+  addScientistKilledByTvman,
+  addGman4KilledAny,
+  isInjuredSpeakermanAchievementUnlocked,
+  unlockInjuredSpeakermanAchievement,
   SaveAllCloudsResult,
   UserProfile,
 } from './utils/userProfile';
@@ -256,6 +262,11 @@ export default function App() {
         titanDamage: snapshot.titanDamage,
         juggernautKilledByTitan: snapshot.juggernautKilledByTitan,
         titanAchievementUnlocked: snapshot.titanAchievementUnlocked,
+        speakermanDamage: snapshot.speakermanDamage || 0,
+        scientistKilledByTitan: snapshot.scientistKilledByTitan || 0,
+        scientistKilledByTvman: snapshot.scientistKilledByTvman || 0,
+        gman4KilledAny: snapshot.gman4KilledAny || 0,
+        speakermanAchievementUnlocked: Boolean(snapshot.speakermanAchievementUnlocked),
         playtimeSeconds: snapshot.playtimeSeconds || 0,
         claimedGrantIds: snapshot.claimedGrantIds || [],
       });
@@ -342,6 +353,7 @@ export default function App() {
   const handleUnlockChar = useCallback((charId: CharacterId) => {
     const charDef = CHARACTERS[charId];
     if (!charDef || unlockedChars[charId]) return;
+    if (charId === 'injured_speakerman' && !isInjuredSpeakermanAchievementUnlocked(userProfile.id)) return;
     const price = charDef.coinPrice ?? 0;
     if (coins >= price) {
       if (charId === 'clockman') {
@@ -365,6 +377,28 @@ export default function App() {
         return next;
       });
     }
+  }, [coins, userProfile.id, unlockedChars, scheduleFirestoreAutoSave]);
+
+  const handleSkipInjuredSpeakermanQuest = useCallback(() => {
+    const skipCost = 15000;
+    if (isInjuredSpeakermanAchievementUnlocked(userProfile.id)) return;
+    if (coins < skipCost) return;
+    unlockInjuredSpeakermanAchievement(userProfile.id);
+    setCoins((prev) => {
+      const next = Math.max(0, prev - skipCost);
+      const snapshot = buildLocalProfileSnapshot(userProfile.id);
+      saveProfileEverywhere(userProfile.id, {
+        ...snapshot,
+        coins: next,
+        unlockedChars,
+        speakermanAchievementUnlocked: true,
+        updatedAt: Date.now(),
+      });
+      scheduleFirestoreAutoSave();
+      return next;
+    });
+    setGrantBanner('✅ Квест «Перегруженный Спикер» пропущен! Можно купить за 17500 🪙');
+    setTimeout(() => setGrantBanner(null), 5500);
   }, [coins, userProfile.id, unlockedChars, scheduleFirestoreAutoSave]);
 
   const handleAddBonusCoins = useCallback((amount: number) => {
@@ -592,6 +626,41 @@ export default function App() {
             ...updatedSnapshot,
             updatedAt: Date.now(),
           });
+        }
+        if (!result.pvpOpponentName) {
+          let speakerQuestChanged = false;
+          const wasSpeakerUnlocked = isInjuredSpeakermanAchievementUnlocked(userProfile.id);
+          if (result.charId === 'titan' && result.enemyId === 'scientist' && result.outcome === 'VICTORY') {
+            addScientistKilledByTitan(userProfile.id, 1);
+            speakerQuestChanged = true;
+          }
+          if (result.charId === 'tvman' && result.enemyId === 'scientist' && result.outcome === 'VICTORY') {
+            addScientistKilledByTvman(userProfile.id, 1);
+            speakerQuestChanged = true;
+          }
+          if (result.enemyId === 'gman4' && result.outcome === 'VICTORY') {
+            addGman4KilledAny(userProfile.id, 1);
+            speakerQuestChanged = true;
+          }
+          if (result.charId === 'speakerman' && result.damageDealt > 0) {
+            addSpeakermanDamage(userProfile.id, result.damageDealt);
+            speakerQuestChanged = true;
+          }
+          if (speakerQuestChanged) {
+            if (isInjuredSpeakermanAchievementUnlocked(userProfile.id)) {
+              unlockInjuredSpeakermanAchievement(userProfile.id);
+              if (!wasSpeakerUnlocked) {
+                setGrantBanner('🏆 Достижение «Перегруженный Спикер» выполнено! Доступен за 17500 🪙');
+                setTimeout(() => setGrantBanner(null), 6500);
+              }
+            }
+            const updatedSnapshot = buildLocalProfileSnapshot(userProfile.id);
+            saveProfileEverywhere(userProfile.id, {
+              ...updatedSnapshot,
+              updatedAt: Date.now(),
+            });
+            setHasUnsavedChanges(true);
+          }
         }
         if (result.outcome === 'VICTORY' && !result.pvpOpponentName) {
           awardVictoryCoinRef.current(result.enemyId);
@@ -920,6 +989,12 @@ export default function App() {
       titanDamage: Math.max(currentSnapshot.titanDamage, parsed.titanDamage || 0),
       juggernautKilledByTitan: currentSnapshot.juggernautKilledByTitan || Boolean(parsed.juggernautKilledByTitan),
       titanAchievementUnlocked: currentSnapshot.titanAchievementUnlocked || Boolean(parsed.titanAchievementUnlocked),
+      speakermanDamage: Math.max(currentSnapshot.speakermanDamage || 0, parsed.speakermanDamage || 0),
+      scientistKilledByTitan: Math.max(currentSnapshot.scientistKilledByTitan || 0, parsed.scientistKilledByTitan || 0),
+      scientistKilledByTvman: Math.max(currentSnapshot.scientistKilledByTvman || 0, parsed.scientistKilledByTvman || 0),
+      gman4KilledAny: Math.max(currentSnapshot.gman4KilledAny || 0, parsed.gman4KilledAny || 0),
+      speakermanAchievementUnlocked:
+        Boolean(currentSnapshot.speakermanAchievementUnlocked) || Boolean(parsed.speakermanAchievementUnlocked),
       playtimeSeconds: Math.max(currentSnapshot.playtimeSeconds || 0, parsed.playtimeSeconds || 0),
       claimedGrantIds: currentSnapshot.claimedGrantIds,
       updatedAt: Date.now(),
@@ -1358,6 +1433,7 @@ export default function App() {
         onStartBattle={() => startBattle(selectedChar, selectedEnemy)}
         onToggleLandscape={handleToggleLandscape}
         onUnlockChar={handleUnlockChar}
+        onSkipInjuredSpeakermanQuest={handleSkipInjuredSpeakermanQuest}
         onOpenSecretCode={() => setSecretCodeModalOpen(true)}
         onOpenAchievements={() => setAchievementsOpen(true)}
         onOpenSettings={handleOpenSettings}
@@ -1390,6 +1466,8 @@ export default function App() {
       <AchievementsModal
         isOpen={achievementsOpen}
         userId={userProfile.id}
+        coins={coins}
+        onSkipInjuredSpeakermanQuest={handleSkipInjuredSpeakermanQuest}
         onClose={() => setAchievementsOpen(false)}
       />
 

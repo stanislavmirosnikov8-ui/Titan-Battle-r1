@@ -155,6 +155,40 @@ export const BottomHud: React.FC<BottomHudProps> = ({
             )}
           </div>
         )}
+        {charId === 'injured_speakerman' &&
+          (hud.injuredSpeakermanCoreLaserActive ||
+            (hud.injuredSpeakermanSoundBlastRemaining ?? 0) > 0 ||
+            (hud.injuredSpeakermanSpinRemaining ?? 0) > 0 ||
+            (hud.injuredSpeakermanRushRemaining ?? 0) > 0 ||
+            hud.injuredSpeakermanEyeKnifeStuck) && (
+            <div className="flex flex-wrap justify-end gap-1">
+              {hud.injuredSpeakermanCoreLaserActive && (
+                <div className="px-2 py-0.5 bg-red-500/25 border border-red-400/85 text-[10px] font-display font-bold text-red-100 tracking-wide uppercase">
+                  🔴 Лазер ядра (-40% скор., E/3 выкл)
+                </div>
+              )}
+              {(hud.injuredSpeakermanSoundBlastRemaining ?? 0) > 0 && (
+                <div className="px-2 py-0.5 bg-rose-600/30 border border-rose-400/85 text-[10px] font-display font-bold text-rose-100 tracking-wide uppercase">
+                  🔊 Звуковой взрыв: {(hud.injuredSpeakermanSoundBlastRemaining ?? 0).toFixed(1)}с
+                </div>
+              )}
+              {(hud.injuredSpeakermanSpinRemaining ?? 0) > 0 && (
+                <div className="px-2 py-0.5 bg-red-700/35 border border-red-300/90 text-[10px] font-display font-bold text-red-100 tracking-wide uppercase">
+                  🌀 Спин 360°: {(hud.injuredSpeakermanSpinRemaining ?? 0).toFixed(1)}с
+                </div>
+              )}
+              {(hud.injuredSpeakermanRushRemaining ?? 0) > 0 && (
+                <div className="px-2 py-0.5 bg-orange-500/25 border border-orange-400/85 text-[10px] font-display font-bold text-orange-100 tracking-wide uppercase">
+                  🚀 Раш: {(hud.injuredSpeakermanRushRemaining ?? 0).toFixed(1)}с (без наводки)
+                </div>
+              )}
+              {hud.injuredSpeakermanEyeKnifeStuck && (
+                <div className="px-2 py-0.5 bg-rose-950/90 border border-rose-500/80 text-[10px] font-display font-bold text-rose-200 tracking-wide uppercase">
+                  🔪 Нож в глазу: 16/с · 25% промах
+                </div>
+              )}
+            </div>
+          )}
         {charId === 'injured_tvman' && (hud.injuredAbsorbActive || hud.injuredHasOrb) && (
           <div className="flex flex-wrap justify-end gap-1">
             {hud.injuredHasOrb ? (
@@ -215,6 +249,16 @@ export const BottomHud: React.FC<BottomHudProps> = ({
             const maxCd = hud.maxCooldowns[idx] || 1;
             const isInfinite = !Number.isFinite(cd);
             const isSpeakerCoreToggleOn = charId === 'speakerman' && idx === 2 && Boolean(hud.speakermanCoreLaserActive);
+            const isInjuredSpeakerCoreToggleOn =
+              charId === 'injured_speakerman' && idx === 2 && Boolean(hud.injuredSpeakermanCoreLaserActive);
+            const isInjuredSpeakerSoundActive =
+              charId === 'injured_speakerman' && idx === 3 && (hud.injuredSpeakermanSoundBlastRemaining ?? 0) > 0;
+            const isInjuredSpeakerSpinActive =
+              charId === 'injured_speakerman' && idx === 5 && (hud.injuredSpeakermanSpinRemaining ?? 0) > 0;
+            const isInjuredSpeakerRushActive =
+              charId === 'injured_speakerman' && idx === 6 && (hud.injuredSpeakermanRushRemaining ?? 0) > 0;
+            const isInjuredSpeakerChannelActive =
+              isInjuredSpeakerSoundActive || isInjuredSpeakerSpinActive || isInjuredSpeakerRushActive;
             const isInjuredTitanLaserToggleOn =
               charId === 'injured_titan' && idx === 1 && Boolean(hud.injuredTitanDualLaserActive);
             const isInjuredAbsorbToggleOn =
@@ -228,10 +272,18 @@ export const BottomHud: React.FC<BottomHudProps> = ({
             const isTvmanAbsorbActive = charId === 'tvman' && idx === 7 && Boolean(hud.tvmanAbsorbActive);
             const isBruteAssistUsed = charId === 'brute' && idx === 4 && Boolean(hud.bruteAssistUsed);
             const isClockTimeStopActive = charId === 'clockman' && idx === 1 && (hud.clockmanTimeStopRemaining ?? 0) > 0;
-            const isToggleActive = isSpeakerCoreToggleOn || isInjuredTitanLaserToggleOn || isInjuredAbsorbToggleOn;
+            const isToggleActive =
+              isSpeakerCoreToggleOn ||
+              isInjuredSpeakerCoreToggleOn ||
+              isInjuredTitanLaserToggleOn ||
+              isInjuredAbsorbToggleOn;
             const isJetpackRestricted =
               (charId === 'speakerman' && Boolean(hud.speakermanJetpackActive) && idx !== 2 && idx !== 4) ||
-              (charId === 'injured_titan' && (hud.injuredTitanYouAreMineRemaining ?? 0) > 0);
+              (charId === 'injured_titan' && (hud.injuredTitanYouAreMineRemaining ?? 0) > 0) ||
+              (charId === 'injured_speakerman' &&
+                ((hud.injuredSpeakermanSoundBlastRemaining ?? 0) > 0 ||
+                  (hud.injuredSpeakermanSpinRemaining ?? 0) > 0) &&
+                !isInjuredSpeakerCoreToggleOn);
             const onCooldown = isBruteAssistUsed || isInfinite || (cd > 0.05 && !isToggleActive);
             const isDisabled = onCooldown || isJetpackRestricted;
             const pct = isBruteAssistUsed || isInfinite
@@ -256,8 +308,12 @@ export const BottomHud: React.FC<BottomHudProps> = ({
                   background: isDisabled
                     ? 'rgba(2, 6, 23, 0.94)'
                     : `radial-gradient(circle at 50% 30%, ${accentColor}28 0%, rgba(2, 6, 23, 0.96) 80%)`,
-                  borderColor: isSpeakerCoreToggleOn || isYouAreMineActive
-                    ? '#f87171'
+                  borderColor:
+                    isSpeakerCoreToggleOn ||
+                    isInjuredSpeakerCoreToggleOn ||
+                    isInjuredSpeakerChannelActive ||
+                    isYouAreMineActive
+                      ? '#f87171'
                     : isInjuredTitanLaserToggleOn
                       ? '#38bdf8'
                       : isInjuredHasOrb
@@ -285,7 +341,10 @@ export const BottomHud: React.FC<BottomHudProps> = ({
                         ? 'w-[50px] h-[50px] sm:w-[62px] sm:h-[62px]'
                         : 'w-[58px] h-[58px] sm:w-[66px] sm:h-[66px]'
                 } border-2 flex flex-col items-center justify-center cursor-pointer select-none shadow-[2px_2px_0px_#020617] ${
-                  isSpeakerCoreToggleOn || isYouAreMineActive
+                  isSpeakerCoreToggleOn ||
+                  isInjuredSpeakerCoreToggleOn ||
+                  isInjuredSpeakerChannelActive ||
+                  isYouAreMineActive
                     ? 'ring-2 ring-red-400/60 animate-pulse'
                     : isInjuredTitanLaserToggleOn
                       ? 'ring-2 ring-sky-400/70 animate-pulse'
@@ -331,7 +390,12 @@ export const BottomHud: React.FC<BottomHudProps> = ({
                     color={accentColor}
                     fallbackEmoji={skill.icon}
                     className={iconSizeClass}
-                    active={isToggleActive || isClockTimeStopActive || isTvmanAbsorbActive}
+                    active={
+                      isToggleActive ||
+                      isInjuredSpeakerChannelActive ||
+                      isClockTimeStopActive ||
+                      isTvmanAbsorbActive
+                    }
                   />
                 </div>
 
@@ -352,7 +416,7 @@ export const BottomHud: React.FC<BottomHudProps> = ({
                         ? 'БРОСИТЬ'
                         : isToggleActive
                           ? 'ВЫКЛ'
-                          : isTvmanAbsorbActive
+                          : isTvmanAbsorbActive || isInjuredSpeakerChannelActive
                             ? 'АКТИВ'
                             : onCooldown
                               ? `${cd.toFixed(1)}с`

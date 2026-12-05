@@ -1,0 +1,58 @@
+{
+  "guest_vlpr59zipjz": {
+    "userId": "guest_vlpr59zipjz",
+    "coins": 102350,
+    "unlockedChars": {
+      "videotaper": true,
+      "brute": true,
+      "titan": true,
+      "injured_titan": true,
+      "pcman": true,
+      "executioner": true,
+      "tvman": true,
+      "speakerman": true,
+      "injured_tvman": true,
+      "clockman": true
+    },
+    "tvmanDamage": 0,
+    "juggernautKilledByTvman": false,
+    "tvmanAchievementUnlocked": false,
+    "titanDamage": 0,
+    "juggernautKilledByTitan": false,
+    "titanAchievementUnlocked": false,
+    "playtimeSeconds": 1486,
+    "claimedGrantIds": [
+      "restore_20261205_guest_vlpr59zipjz"
+    ],
+    "updatedAt": 1796472273079
+  },
+  "guest_cfkbig234i2": {
+    "userId": "guest_cfkbig234i2",
+    "coins": 293645,
+    "unlockedChars": {
+      "videotaper": true,
+      "brute": true,
+      "clockman": true,
+      "titan": true,
+      "pcman": true,
+      "tvman": true,
+      "executioner": true,
+      "speakerman": true,
+      "injured_titan": true,
+      "injured_tvman": true
+    },
+    "tvmanDamage": 2225,
+    "juggernautKilledByTvman": false,
+    "tvmanAchievementUnlocked": false,
+    "titanDamage": 2965,
+    "juggernautKilledByTitan": true,
+    "titanAchievementUnlocked": false,
+    "playtimeSeconds": 11349,
+    "claimedGrantIds": [
+      "g_mx9alyf9_b2a657",
+      "g_mx9bd181_7c841a"
+    ],
+    "updatedAt": 1796477339739,
+    "customNickname": "BanPer4ik"
+  }
+}

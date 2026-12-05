@@ -83,6 +83,7 @@ export const SkillIcon: React.FC<SkillIconProps> = ({
         );
 
       case 'utsm_punch':
+      case 'injured_speakerman_punch':
         // Speakerman punch: speaker-grille fist with acoustic shockwave
         return (
           <svg viewBox="0 0 32 32" className={className} style={glowStyle} fill="none">
@@ -200,7 +201,9 @@ export const SkillIcon: React.FC<SkillIconProps> = ({
         );
 
       case 'utsm_knife':
-        // Speakerman: twin combat daggers
+      case 'injured_speakerman_knife_stab':
+      case 'injured_speakerman_knife_shot':
+        // Speakerman: twin combat daggers / throwing knife
         return (
           <svg viewBox="0 0 32 32" className={className} style={glowStyle} fill="none">
             <path d="M7 25l6-8 4 1-5 8-5-1z" fill="#991b1b" stroke="#ef4444" strokeWidth="1.2" />
@@ -336,6 +339,7 @@ export const SkillIcon: React.FC<SkillIconProps> = ({
         );
 
       case 'utsm_blasters':
+      case 'injured_speakerman_blasters':
         // Speakerman: quad blasters
         return (
           <svg viewBox="0 0 32 32" className={className} style={glowStyle} fill="none">
@@ -384,6 +388,7 @@ export const SkillIcon: React.FC<SkillIconProps> = ({
       case 'tv_core_laser':
       case 'utsm_core_laser':
       case 'injured_core_laser':
+      case 'injured_speakerman_core_laser':
         // Core laser reactor beam
         return (
           <svg viewBox="0 0 32 32" className={className} style={glowStyle} fill="none">
@@ -628,7 +633,8 @@ export const SkillIcon: React.FC<SkillIconProps> = ({
         );
 
       case 'utsm_jetpack':
-        // Speakerman jetpack
+      case 'injured_speakerman_rush':
+        // Speakerman jetpack / Overloaded Rush
         return (
           <svg viewBox="0 0 32 32" className={className} style={glowStyle} fill="none">
             <rect x="7" y="7" width="6" height="13" rx="2" fill="#9a3412" stroke="#ea580c" strokeWidth="1.2" />
@@ -718,6 +724,7 @@ export const SkillIcon: React.FC<SkillIconProps> = ({
 
       case 'sound_blast':
       case 'utsm_sound_blast':
+      case 'injured_speakerman_sound_blast':
         // Speaker sound blast
         return (
           <svg viewBox="0 0 32 32" className={className} style={glowStyle} fill="none">
@@ -727,6 +734,7 @@ export const SkillIcon: React.FC<SkillIconProps> = ({
         );
 
       case 'utsm_spin':
+      case 'injured_speakerman_spin':
         // Speakerman spin flight
         return (
           <svg viewBox="0 0 32 32" className={className} style={glowStyle} fill="none">

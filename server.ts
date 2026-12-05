@@ -82,6 +82,7 @@ const UNIT_DISPLAY_NAMES: Record<string, string> = {
   speakerman: 'Upgrade Titan Speaker Man',
   injured_tvman: 'Injured Upgrade Titan TV Man',
   injured_titan: 'Injured Titan Camera Man',
+  injured_speakerman: 'Injured Overloaded Upgrade Titan Speaker Man',
   clockman: 'Titan Clock Man',
 };
 
@@ -176,6 +177,23 @@ const UNIT_ALIASES: Record<string, string> = {
   'раненый камерамен': 'injured_titan',
   'раненый камера мен': 'injured_titan',
   'поврежденный титан камерамен': 'injured_titan',
+
+  injured_speakerman: 'injured_speakerman',
+  'injured speakerman': 'injured_speakerman',
+  'injured speaker man': 'injured_speakerman',
+  'injured overloaded': 'injured_speakerman',
+  'injured overloaded speakerman': 'injured_speakerman',
+  'injured overloaded speaker man': 'injured_speakerman',
+  'injured overloaded upgrade titan speaker man': 'injured_speakerman',
+  'injured overloaded upgrade titan speakerman': 'injured_speakerman',
+  'overloaded speakerman': 'injured_speakerman',
+  'overloaded utsm': 'injured_speakerman',
+  'injured utsm': 'injured_speakerman',
+  ioutsm: 'injured_speakerman',
+  'раненый спикермен': 'injured_speakerman',
+  'перегруженный спикермен': 'injured_speakerman',
+  'раненый перегруженный спикермен': 'injured_speakerman',
+  'раненый титан спикермен': 'injured_speakerman',
 
   clockman: 'clockman',
   'clock man': 'clockman',
@@ -1391,6 +1409,10 @@ async function startServer() {
       const playtimeSeconds = clampServerInt(p.playtimeSeconds);
       const tvmanDamage = clampServerInt(p.tvmanDamage);
       const titanDamage = clampServerInt(p.titanDamage);
+      const speakermanDamage = clampServerInt(p.speakermanDamage);
+      const scientistKilledByTitan = clampServerInt(p.scientistKilledByTitan, 1_000_000);
+      const scientistKilledByTvman = clampServerInt(p.scientistKilledByTvman, 1_000_000);
+      const gman4KilledAny = clampServerInt(p.gman4KilledAny, 1_000_000);
       const claimedGrantIds = sanitizeGrantIds(p.claimedGrantIds).sort();
       const customNickname =
         typeof p.customNickname === 'string' && p.customNickname.trim()
@@ -1409,6 +1431,11 @@ async function startServer() {
         titanDamage,
         juggernautKilledByTitan: Boolean(p.juggernautKilledByTitan),
         titanAchievementUnlocked: Boolean(p.titanAchievementUnlocked),
+        speakermanDamage,
+        scientistKilledByTitan,
+        scientistKilledByTvman,
+        gman4KilledAny,
+        speakermanAchievementUnlocked: Boolean(p.speakermanAchievementUnlocked),
         playtimeSeconds,
         claimedGrantIds,
         updatedAt: clampServerInt(p.updatedAt, Number.MAX_SAFE_INTEGER),
@@ -1549,6 +1576,19 @@ async function startServer() {
 
           const mergedTvDmg = Math.max(clampServerInt(cur?.tvmanDamage), clampServerInt(inc.tvmanDamage));
           const mergedTitanDmg = Math.max(clampServerInt(cur?.titanDamage), clampServerInt(inc.titanDamage));
+          const mergedSpeakerDmg = Math.max(clampServerInt(cur?.speakermanDamage), clampServerInt(inc.speakermanDamage));
+          const mergedSciTitan = Math.max(
+            clampServerInt(cur?.scientistKilledByTitan, 1_000_000),
+            clampServerInt(inc.scientistKilledByTitan, 1_000_000)
+          );
+          const mergedSciTv = Math.max(
+            clampServerInt(cur?.scientistKilledByTvman, 1_000_000),
+            clampServerInt(inc.scientistKilledByTvman, 1_000_000)
+          );
+          const mergedGman4Any = Math.max(
+            clampServerInt(cur?.gman4KilledAny, 1_000_000),
+            clampServerInt(inc.gman4KilledAny, 1_000_000)
+          );
           const mergedClaimed = sanitizeGrantIds([
             ...sanitizeGrantIds(cur?.claimedGrantIds),
             ...sanitizeGrantIds(inc.claimedGrantIds),
@@ -1587,6 +1627,15 @@ async function startServer() {
             titanDamage: mergedTitanDmg,
             juggernautKilledByTitan: Boolean(cur?.juggernautKilledByTitan || inc.juggernautKilledByTitan),
             titanAchievementUnlocked: Boolean(cur?.titanAchievementUnlocked || inc.titanAchievementUnlocked),
+            speakermanDamage: mergedSpeakerDmg,
+            scientistKilledByTitan: mergedSciTitan,
+            scientistKilledByTvman: mergedSciTv,
+            gman4KilledAny: mergedGman4Any,
+            speakermanAchievementUnlocked: Boolean(
+              cur?.speakermanAchievementUnlocked ||
+                inc.speakermanAchievementUnlocked ||
+                (mergedSciTitan >= 2 && mergedSciTv >= 5 && mergedGman4Any >= 5 && mergedSpeakerDmg >= 10000)
+            ),
             playtimeSeconds: mergedPlaytime,
             claimedGrantIds: mergedClaimed,
             updatedAt: Math.max(curUpdated, incUpdated),
@@ -1602,13 +1651,18 @@ async function startServer() {
               nextProfile.playtimeSeconds !== curPlaytime ||
               nextProfile.tvmanDamage !== clampServerInt(cur.tvmanDamage) ||
               nextProfile.titanDamage !== clampServerInt(cur.titanDamage) ||
+              nextProfile.speakermanDamage !== clampServerInt(cur.speakermanDamage) ||
+              nextProfile.scientistKilledByTitan !== clampServerInt(cur.scientistKilledByTitan, 1_000_000) ||
+              nextProfile.scientistKilledByTvman !== clampServerInt(cur.scientistKilledByTvman, 1_000_000) ||
+              nextProfile.gman4KilledAny !== clampServerInt(cur.gman4KilledAny, 1_000_000) ||
               Object.keys(nextProfile.unlockedChars).length !== Object.keys(curUnlocked).length ||
               nextProfile.claimedGrantIds.length !== sanitizeGrantIds(cur.claimedGrantIds).length ||
               nextProfile.customNickname !== curNick ||
               nextProfile.juggernautKilledByTvman !== Boolean(cur.juggernautKilledByTvman) ||
               nextProfile.tvmanAchievementUnlocked !== Boolean(cur.tvmanAchievementUnlocked) ||
               nextProfile.juggernautKilledByTitan !== Boolean(cur.juggernautKilledByTitan) ||
-              nextProfile.titanAchievementUnlocked !== Boolean(cur.titanAchievementUnlocked);
+              nextProfile.titanAchievementUnlocked !== Boolean(cur.titanAchievementUnlocked) ||
+              nextProfile.speakermanAchievementUnlocked !== Boolean(cur.speakermanAchievementUnlocked);
             if (changed) {
               profiles[uid] = nextProfile;
               updatedPlayers++;
@@ -1727,6 +1781,11 @@ async function startServer() {
       titanDamage: 0,
       juggernautKilledByTitan: false,
       titanAchievementUnlocked: false,
+      speakermanDamage: 0,
+      scientistKilledByTitan: 0,
+      scientistKilledByTvman: 0,
+      gman4KilledAny: 0,
+      speakermanAchievementUnlocked: false,
       playtimeSeconds: 0,
       claimedGrantIds: [],
       updatedAt: 0,
@@ -1809,6 +1868,11 @@ async function startServer() {
       titanDamage: 0,
       juggernautKilledByTitan: false,
       titanAchievementUnlocked: false,
+      speakermanDamage: 0,
+      scientistKilledByTitan: 0,
+      scientistKilledByTvman: 0,
+      gman4KilledAny: 0,
+      speakermanAchievementUnlocked: false,
       playtimeSeconds: 0,
       claimedGrantIds: [],
       updatedAt: 0,
@@ -1861,6 +1925,30 @@ async function startServer() {
       incoming.titanAchievementUnlocked ||
       (nextTitanDamage >= 6500 && nextDetainerKilledByTitan)
     );
+    const nextSpeakermanDamage = Math.max(
+      clampServerInt(existing.speakermanDamage),
+      clampServerInt(incoming.speakermanDamage)
+    );
+    const nextScientistKilledByTitan = Math.max(
+      clampServerInt(existing.scientistKilledByTitan, 1_000_000),
+      clampServerInt(incoming.scientistKilledByTitan, 1_000_000)
+    );
+    const nextScientistKilledByTvman = Math.max(
+      clampServerInt(existing.scientistKilledByTvman, 1_000_000),
+      clampServerInt(incoming.scientistKilledByTvman, 1_000_000)
+    );
+    const nextGman4KilledAny = Math.max(
+      clampServerInt(existing.gman4KilledAny, 1_000_000),
+      clampServerInt(incoming.gman4KilledAny, 1_000_000)
+    );
+    const nextSpeakermanAchievement = Boolean(
+      existing.speakermanAchievementUnlocked ||
+      incoming.speakermanAchievementUnlocked ||
+      (nextScientistKilledByTitan >= 2 &&
+        nextScientistKilledByTvman >= 5 &&
+        nextGman4KilledAny >= 5 &&
+        nextSpeakermanDamage >= 10000)
+    );
 
     const mergedUnlocked: Record<string, boolean> = {
       videotaper: true,
@@ -1909,6 +1997,11 @@ async function startServer() {
       titanDamage: nextTitanDamage,
       juggernautKilledByTitan: nextDetainerKilledByTitan,
       titanAchievementUnlocked: nextTitanAchievement,
+      speakermanDamage: nextSpeakermanDamage,
+      scientistKilledByTitan: nextScientistKilledByTitan,
+      scientistKilledByTvman: nextScientistKilledByTvman,
+      gman4KilledAny: nextGman4KilledAny,
+      speakermanAchievementUnlocked: nextSpeakermanAchievement,
       playtimeSeconds: nextPlaytimeSeconds,
       claimedGrantIds: mergedClaimedIds,
       updatedAt: Math.max(existingUpdatedAt, incomingUpdatedAt),

@@ -20,6 +20,7 @@ const VALID_CHARS = new Set([
   'injured_tvman',
   'clockman',
   'injured_titan',
+  'injured_speakerman',
 ]);
 
 const PROFILE_KEYS = [
@@ -34,6 +35,11 @@ const PROFILE_KEYS = [
   'titanDamage',
   'juggernautKilledByTitan',
   'titanAchievementUnlocked',
+  'speakermanDamage',
+  'scientistKilledByTitan',
+  'scientistKilledByTvman',
+  'gman4KilledAny',
+  'speakermanAchievementUnlocked',
   'playtimeSeconds',
   'claimedGrantIds',
   'schemaVersion',
@@ -65,6 +71,11 @@ function isValidPlayerProfile(data: Record<string, unknown>, targetId: string): 
   if (typeof data.customNickname !== 'string' || data.customNickname.length > 20) return false;
   if (typeof data.tvmanDamage !== 'number' || !Number.isInteger(data.tvmanDamage) || data.tvmanDamage < 0) return false;
   if (typeof data.titanDamage !== 'number' || !Number.isInteger(data.titanDamage) || data.titanDamage < 0) return false;
+  if (typeof data.speakermanDamage !== 'number' || !Number.isInteger(data.speakermanDamage) || data.speakermanDamage < 0 || data.speakermanDamage > 1_000_000_000) return false;
+  if (typeof data.scientistKilledByTitan !== 'number' || !Number.isInteger(data.scientistKilledByTitan) || data.scientistKilledByTitan < 0 || data.scientistKilledByTitan > 1_000_000) return false;
+  if (typeof data.scientistKilledByTvman !== 'number' || !Number.isInteger(data.scientistKilledByTvman) || data.scientistKilledByTvman < 0 || data.scientistKilledByTvman > 1_000_000) return false;
+  if (typeof data.gman4KilledAny !== 'number' || !Number.isInteger(data.gman4KilledAny) || data.gman4KilledAny < 0 || data.gman4KilledAny > 1_000_000) return false;
+  if (typeof data.speakermanAchievementUnlocked !== 'boolean') return false;
   if (typeof data.playtimeSeconds !== 'number' || !Number.isInteger(data.playtimeSeconds) || data.playtimeSeconds < 0) return false;
   if (!Array.isArray(data.claimedGrantIds) || data.claimedGrantIds.length > 100) return false;
   if (data.schemaVersion !== 1) return false;
@@ -103,6 +114,11 @@ function canUpdateUser(
     return (
       (next.tvmanDamage as number) >= (prev.tvmanDamage as number) &&
       (next.titanDamage as number) >= (prev.titanDamage as number) &&
+      (prev.speakermanDamage === undefined || (next.speakermanDamage as number) >= (prev.speakermanDamage as number)) &&
+      (prev.scientistKilledByTitan === undefined || (next.scientistKilledByTitan as number) >= (prev.scientistKilledByTitan as number)) &&
+      (prev.scientistKilledByTvman === undefined || (next.scientistKilledByTvman as number) >= (prev.scientistKilledByTvman as number)) &&
+      (prev.gman4KilledAny === undefined || (next.gman4KilledAny as number) >= (prev.gman4KilledAny as number)) &&
+      (!prev.speakermanAchievementUnlocked || Boolean(next.speakermanAchievementUnlocked)) &&
       (next.playtimeSeconds as number) >= (prev.playtimeSeconds as number)
     );
   }
@@ -125,6 +141,11 @@ const validDoc: Record<string, unknown> = {
   titanDamage: 1200,
   juggernautKilledByTitan: false,
   titanAchievementUnlocked: false,
+  speakermanDamage: 2500,
+  scientistKilledByTitan: 1,
+  scientistKilledByTvman: 2,
+  gman4KilledAny: 3,
+  speakermanAchievementUnlocked: false,
   playtimeSeconds: 783,
   claimedGrantIds: ['restore_20261205_guest_vlpr59zipjz'],
   schemaVersion: 1,
@@ -154,6 +175,17 @@ const assertions: Array<[string, boolean]> = [
   [
     '15. Oversized adminBackups payload rejected (>400KB)',
     'x'.repeat(400_001).length <= 400_000 === false,
+  ],
+  [
+    '16. injured_speakerman character allowlisted on update',
+    canUpdateUser(alice, 'uid_alice', validDoc, {
+      ...validDoc,
+      unlockedChars: ['videotaper', 'brute', 'titan', 'injured_speakerman'],
+    }) === true,
+  ],
+  [
+    '17. Speakerman quest counter rollback denied for owner',
+    canUpdateUser(alice, 'uid_alice', validDoc, { ...validDoc, speakermanDamage: 100 }) === false,
   ],
 ];
 

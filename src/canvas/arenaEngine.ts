@@ -24,6 +24,7 @@ import {
   drawSandboxDummySprite,
   drawScytheProjectile,
   drawSpeakerKnifeEmbedded,
+  drawSpeakerKnifeProjectile,
   drawTvmanTeleportPortalAndArm,
   getAstroUfoEmitterWorldPositions,
   getDetainerClawWorldPositions,
@@ -55,11 +56,12 @@ interface Projectile {
   coreColor: string;
   life: number;
   splashRadius?: number;
-  kind: 'orb' | 'acid' | 'bolt' | 'hammer' | 'scythe';
+  kind: 'orb' | 'acid' | 'bolt' | 'hammer' | 'scythe' | 'knife';
   spinAngle?: number;
   targetKey?: 'main' | 'ally';
   uncatchableByDetainer?: boolean;
   clockEffect?: 'freeze3' | 'charm10';
+  eyeKnifeChecked?: boolean;
 }
 
 interface ClockShuriken {
@@ -372,6 +374,40 @@ export class ArenaEngine {
   private pSpeakerKnifeTargetKey: 'main' | 'ally' | null = null;
   private pSpeakerKnifeTimer = 0;
   private pSpeakerKnifeTick = 0;
+  // Injured Overloaded Upgrade Titan Speaker Man state
+  private pInjuredSpeakerEyeKnifeMain = false;
+  private pInjuredSpeakerEyeKnifeAlly = false;
+  private pInjuredSpeakerEyeKnifeTick = 0;
+  private pInjuredSpeakerDivertWindow = 0;
+  private pInjuredSpeakerDivertRoll = false;
+  private pInjuredSpeakerDivertTextCd = 0;
+  private pInjuredSpeakerStabLeapTimer = 0;
+  private pInjuredSpeakerStabTargetKey: 'main' | 'ally' | null = null;
+  private pInjuredSpeakerStabDidHit = false;
+  private pInjuredSpeakerStabReturnX = 0;
+  private pInjuredSpeakerStabReturnY = 0;
+  private pInjuredSpeakerCoreActive = false;
+  private pInjuredSpeakerCoreTimer = 0;
+  private pInjuredSpeakerCoreSfxTimer = 0;
+  private pInjuredSpeakerSoundBlastTimer = 0;
+  private pInjuredSpeakerSoundBlastTriggered = false;
+  private pInjuredSpeakerSoundBlastTick = 0;
+  private pInjuredSpeakerSoundBlastAngle = 0;
+  private pInjuredSpeakerBlasterBurstLeft = 0;
+  private pInjuredSpeakerBlasterBurstTick = 0;
+  private pInjuredSpeakerSpinTimer = 0;
+  private pInjuredSpeakerSpinTick = 0;
+  private pInjuredSpeakerSpinSfxTimer = 0;
+  private pInjuredSpeakerRushTimer = 0;
+  private pInjuredSpeakerRushAngle = 0;
+  private pInjuredSpeakerRushOrbTick = 0;
+  private pInjuredSpeakerRushOrbsLeft = 0;
+  private pInjuredSpeakerThrownKnives: Array<{
+    targetKey: 'main' | 'ally';
+    offsetX: number;
+    offsetY: number;
+    angle: number;
+  }> = [];
   private pPvpSlowTimer = 0;
   private pPvpSlowMult = 1;
 
@@ -832,6 +868,32 @@ export class ArenaEngine {
     this.pSpeakerKnifeTargetKey = null;
     this.pSpeakerKnifeTimer = 0;
     this.pSpeakerKnifeTick = 0;
+    this.pInjuredSpeakerEyeKnifeMain = false;
+    this.pInjuredSpeakerEyeKnifeAlly = false;
+    this.pInjuredSpeakerEyeKnifeTick = 0;
+    this.pInjuredSpeakerDivertWindow = 0;
+    this.pInjuredSpeakerDivertRoll = false;
+    this.pInjuredSpeakerDivertTextCd = 0;
+    this.pInjuredSpeakerStabLeapTimer = 0;
+    this.pInjuredSpeakerStabTargetKey = null;
+    this.pInjuredSpeakerStabDidHit = false;
+    this.pInjuredSpeakerCoreActive = false;
+    this.pInjuredSpeakerCoreTimer = 0;
+    this.pInjuredSpeakerCoreSfxTimer = 0;
+    this.pInjuredSpeakerSoundBlastTimer = 0;
+    this.pInjuredSpeakerSoundBlastTriggered = false;
+    this.pInjuredSpeakerSoundBlastTick = 0;
+    this.pInjuredSpeakerSoundBlastAngle = 0;
+    this.pInjuredSpeakerBlasterBurstLeft = 0;
+    this.pInjuredSpeakerBlasterBurstTick = 0;
+    this.pInjuredSpeakerSpinTimer = 0;
+    this.pInjuredSpeakerSpinTick = 0;
+    this.pInjuredSpeakerSpinSfxTimer = 0;
+    this.pInjuredSpeakerRushTimer = 0;
+    this.pInjuredSpeakerRushAngle = 0;
+    this.pInjuredSpeakerRushOrbTick = 0;
+    this.pInjuredSpeakerRushOrbsLeft = 0;
+    this.pInjuredSpeakerThrownKnives = [];
     this.pPvpSlowTimer = 0;
     this.pPvpSlowMult = 1;
 
@@ -1006,6 +1068,11 @@ export class ArenaEngine {
     this.eShieldHp = 0;
     this.pSpeakerKnifeTimer = 0;
     this.pSpeakerKnifeTargetKey = null;
+    this.pInjuredSpeakerEyeKnifeMain = false;
+    this.pInjuredSpeakerEyeKnifeAlly = false;
+    this.pInjuredSpeakerStabLeapTimer = 0;
+    this.pInjuredSpeakerStabTargetKey = null;
+    this.pInjuredSpeakerThrownKnives = [];
     this.pTvmanFireMainTimer = 0;
     this.pTvmanFireAllyTimer = 0;
     this.pTvmanScreenFreezeMainTimer = 0;
@@ -1107,6 +1174,19 @@ export class ArenaEngine {
     this.pSpeakerSoundBlastTimer = 0;
     this.pSpeakerKnifeTimer = 0;
     this.pSpeakerKnifeTargetKey = null;
+    this.pInjuredSpeakerEyeKnifeMain = false;
+    this.pInjuredSpeakerEyeKnifeAlly = false;
+    this.pInjuredSpeakerStabLeapTimer = 0;
+    this.pInjuredSpeakerStabTargetKey = null;
+    this.pInjuredSpeakerCoreActive = false;
+    this.pInjuredSpeakerCoreTimer = 0;
+    this.pInjuredSpeakerSoundBlastTimer = 0;
+    this.pInjuredSpeakerSoundBlastTriggered = false;
+    this.pInjuredSpeakerBlasterBurstLeft = 0;
+    this.pInjuredSpeakerSpinTimer = 0;
+    this.pInjuredSpeakerRushTimer = 0;
+    this.pInjuredSpeakerRushOrbsLeft = 0;
+    this.pInjuredSpeakerThrownKnives = [];
     this.pClockTimeStopTimer = 0;
     this.pClockSelfHealTimer = 0;
     this.clockShurikens = [];
@@ -1670,11 +1750,11 @@ export class ArenaEngine {
         this.pvpOpponentCharId === 'tvman' || this.pvpOpponentCharId === 'injured_tvman'
           ? this.oppTvmanClawAbsorb
           : 0,
-      speakerCoreLaserActive: this.pvpOpponentCharId === 'speakerman' && this.oppSpeakerCoreLaserActive,
-      speakerJetpackActive: this.pvpOpponentCharId === 'speakerman' && this.oppSpeakerJetpackActive,
-      speakerSpinActive: this.pvpOpponentCharId === 'speakerman' && this.oppSpeakerSpinActive,
-      speakerSoundBlastProgress: this.pvpOpponentCharId === 'speakerman' ? this.oppSpeakerSoundBlastProgress : 0,
-      speakerKnifeMissing: this.pvpOpponentCharId === 'speakerman' && this.oppSpeakerKnifeMissing,
+      speakerCoreLaserActive: (this.pvpOpponentCharId === 'speakerman' || this.pvpOpponentCharId === 'injured_speakerman') && this.oppSpeakerCoreLaserActive,
+      speakerJetpackActive: (this.pvpOpponentCharId === 'speakerman' || this.pvpOpponentCharId === 'injured_speakerman') && this.oppSpeakerJetpackActive,
+      speakerSpinActive: (this.pvpOpponentCharId === 'speakerman' || this.pvpOpponentCharId === 'injured_speakerman') && this.oppSpeakerSpinActive,
+      speakerSoundBlastProgress: (this.pvpOpponentCharId === 'speakerman' || this.pvpOpponentCharId === 'injured_speakerman') ? this.oppSpeakerSoundBlastProgress : 0,
+      speakerKnifeMissing: (this.pvpOpponentCharId === 'speakerman' || this.pvpOpponentCharId === 'injured_speakerman') && this.oppSpeakerKnifeMissing,
       injuredAbsorbActive: this.pvpOpponentCharId === 'injured_tvman' && this.oppInjuredAbsorbActive,
       injuredHeldOrb: this.pvpOpponentCharId === 'injured_tvman' ? this.oppInjuredHeldOrb : null,
     };
@@ -1760,6 +1840,21 @@ export class ArenaEngine {
       }
       if (slot === 3 && this.pSpeakerSoundBlastTimer > 0) return;
       if (slot === 5 && this.pSpeakerSpinTimer > 0) return;
+    }
+
+    if (this.charId === 'injured_speakerman') {
+      if (slot === 2 && this.pInjuredSpeakerCoreActive) {
+        this.stopInjuredSpeakermanCoreLaser(true);
+        return;
+      }
+      if (
+        this.pInjuredSpeakerStabLeapTimer > 0 ||
+        this.pInjuredSpeakerSoundBlastTimer > 0 ||
+        this.pInjuredSpeakerSpinTimer > 0
+      ) {
+        return;
+      }
+      if (slot === 6 && this.pInjuredSpeakerRushTimer > 0) return;
     }
 
     if (this.charId === 'injured_titan') {
@@ -1941,6 +2036,7 @@ export class ArenaEngine {
       activeCooldowns[4] = Infinity;
     } else if (
       !(this.charId === 'speakerman' && slot === 2) &&
+      !(this.charId === 'injured_speakerman' && slot === 2) &&
       !(this.charId === 'injured_tvman' && slot === 2) &&
       !(this.charId === 'injured_titan' && (slot === 1 || slot === 4))
     ) {
@@ -2955,6 +3051,199 @@ export class ArenaEngine {
         });
         this.spawnFloatingText(this.px, this.py - 60, '🚀 ДЖЕТПАК +70% (4с)', '#fb923c', true);
       }
+    } else if (this.charId === 'injured_speakerman') {
+      if (slot === 0) {
+        // Удар - 92 урона [кд 1.4с] (40 × 2.3)
+        this.sfx.punch();
+        this.pAttackKind = 'injured_speakerman_punch';
+        this.pSwing = 1;
+        this.spawnMeleeSlash(aimAngle, 158, '#ef4444', 92, 380, false);
+      } else if (slot === 1) {
+        // Втыкнуть нож - телепорт на плечи врага и удар ножом в глаз: 288 урона + 16 дпс всю катку [кд 35с, 25% шанс промаха врага]
+        const targets = this.getLivingTargets();
+        if (targets.length === 0) {
+          activeCooldowns[1] = 0;
+          this.cooldowns = [...activeCooldowns];
+          this.spawnFloatingText(this.px, this.py - 56, 'НЕТ ЦЕЛИ!', '#f87171');
+          return;
+        }
+        const target = nearest;
+        if (this.pInjuredSpeakerCoreActive) {
+          this.stopInjuredSpeakermanCoreLaser(false);
+        }
+        this.pInjuredSpeakerRushTimer = 0;
+        this.pInjuredSpeakerRushOrbsLeft = 0;
+        this.pInjuredSpeakerStabReturnX = this.px;
+        this.pInjuredSpeakerStabReturnY = this.py;
+        // Warp afterimage & shockwave at origin
+        this.afterimages.push({
+          kind: 'hero',
+          x: this.px,
+          y: this.py,
+          angle: this.pAngle,
+          life: 0.34,
+          maxLife: 0.34,
+        });
+        this.shockwaves.push({
+          x: this.px,
+          y: this.py,
+          radius: 18,
+          maxRadius: 110,
+          color: '#ef4444',
+          life: 0.25,
+          maxLife: 0.25,
+        });
+        // Teleport right onto enemy shoulders/head!
+        this.px = Math.max(this.pRadius + 24, Math.min(ARENA_W - this.pRadius - 24, target.x));
+        this.py = Math.max(this.pRadius + 24, Math.min(ARENA_H - this.pRadius - 24, target.y - target.radius - 16));
+        this.pvx = 0;
+        this.pvy = 0;
+        this.pAngle = Math.atan2(target.y - this.py, target.x - this.px);
+        this.pInjuredSpeakerStabLeapTimer = 0.46;
+        this.pInjuredSpeakerStabTargetKey = target.key;
+        this.pInjuredSpeakerStabDidHit = false;
+        this.pAttackKind = 'injured_speakerman_knife_stab';
+        this.pSwing = 1;
+        this.sfx.dash();
+        this.spawnBurst(this.px, this.py, '#ef4444', 18);
+        this.spawnFloatingText(this.px, this.py - 52, '⚡ ТЕЛЕПОРТ НА ПЛЕЧИ!', '#fecaca', true);
+      } else if (slot === 2) {
+        // Лазер Ядра - 345 дпс (150 × 2.3), макс 5с, можно выключить когда угодно [кд 20с, -40% скорости]
+        this.pInjuredSpeakerCoreActive = true;
+        this.pInjuredSpeakerCoreTimer = 5.0;
+        this.pInjuredSpeakerCoreSfxTimer = 0.85;
+        this.pAttackKind = 'lasers';
+        this.pCastAnim = 1;
+        this.sfx.laser(1.1);
+        this.spawnSustainedBeam({
+          fromPlayer: true,
+          emitterIndex: 0,
+          getOrigin: () => this.getPlayerCorePos(),
+          angle: aimAngle,
+          length: 1450,
+          width: 38,
+          color: '#ef4444',
+          followOwnerAim: true,
+          trackRate: 0,
+          duration: 1.0,
+          ticks: 5,
+          damagePerTick: 69, // 69 dmg every 0.2s = 345 DPS
+          knockbackPerTick: 18,
+          infinite: true,
+          tag: 'injured_speakerman_core',
+        });
+        this.spawnFloatingText(this.px, this.py - 62, '🔴 ПЕРЕГРУЗКА ЯДРА (345/с · 5с)', '#ef4444', true);
+      } else if (slot === 3) {
+        // Звуковой взрыв - руки на голове -> резко вниз + прямой крик 46/0.2с × 2.5с, оба замедлены 100%, враг отталкивается [кд 8.5с]
+        if (this.pInjuredSpeakerCoreActive) {
+          this.stopInjuredSpeakermanCoreLaser(false);
+        }
+        this.pInjuredSpeakerRushTimer = 0;
+        this.pInjuredSpeakerRushOrbsLeft = 0;
+        this.pInjuredSpeakerSoundBlastTimer = 2.86; // 0.36s cross-arms windup + 2.5s active roar
+        this.pInjuredSpeakerSoundBlastTriggered = false;
+        this.pInjuredSpeakerSoundBlastTick = 0;
+        this.pInjuredSpeakerSoundBlastAngle = aimAngle;
+        this.pAngle = aimAngle;
+        this.pAttackKind = 'speaker_sound_blast';
+        this.pCastAnim = 1;
+        this.spawnFloatingText(this.px, this.py - 64, '🔊 ЗАРЯД КРИКА...', '#fb7185');
+      } else if (slot === 4) {
+        // Бластеры - 10 орбов (по 5 из каждой пушки) по 81 урона [кд 8с] (35 × 2.3)
+        this.pInjuredSpeakerBlasterBurstLeft = 5;
+        this.pInjuredSpeakerBlasterBurstTick = 0;
+        this.pAttackKind = 'injured_speakerman_blasters';
+        this.pCastAnim = 1;
+        this.spawnFloatingText(this.px, this.py - 58, '💥 ЗАЛП БЛАСТЕРОВ (10×81)!', '#f87171');
+      } else if (slot === 5) {
+        // Спин - взлёт и раскручивание со стрельбой ядром во все направления, 150/0.5с по всей карте, оба не могут двигаться [кд 45с] (65 × 2.3)
+        if (this.pInjuredSpeakerCoreActive) {
+          this.stopInjuredSpeakermanCoreLaser(false);
+        }
+        this.pInjuredSpeakerRushTimer = 0;
+        this.pInjuredSpeakerRushOrbsLeft = 0;
+        this.sfx.utsmJetpack();
+        this.sfx.laser(1.2);
+        this.pInjuredSpeakerSpinTimer = 3.5; // 7 ticks of 150 dmg every 0.5s
+        this.pInjuredSpeakerSpinTick = 0.05;
+        this.pInjuredSpeakerSpinSfxTimer = 0.65;
+        this.pAttackKind = 'speaker_spin';
+        this.pCastAnim = 1;
+        this.screenShake = Math.min(22, this.screenShake + 14);
+        this.shockwaves.push({
+          x: this.px,
+          y: this.py,
+          radius: 26,
+          maxRadius: 340,
+          color: '#ef4444',
+          life: 0.45,
+          maxLife: 0.45,
+        });
+        this.spawnFloatingText(this.px, this.py - 68, '🌀 ПЕРЕГРУЖЕННЫЙ СПИН (ВСЯ КАРТА)!', '#f43f5e', true);
+      } else if (slot === 6) {
+        // Раш - 7с полёт вперёд (или куда смотришь) + 35 орбов по 58 урона строго вперёд без автонаводки [кд 15с] (25 × 2.3)
+        this.sfx.utsmJetpack();
+        this.sfx.dash();
+        let initialRushAngle = this.pAngle;
+        const kdx = (this.keys.has('KeyD') || this.keys.has('ArrowRight') ? 1 : 0) - (this.keys.has('KeyA') || this.keys.has('ArrowLeft') ? 1 : 0) + this.joystickVec.x;
+        const kdy = (this.keys.has('KeyS') || this.keys.has('ArrowDown') ? 1 : 0) - (this.keys.has('KeyW') || this.keys.has('ArrowUp') ? 1 : 0) + this.joystickVec.y;
+        if (Math.hypot(kdx, kdy) > 0.2) {
+          initialRushAngle = Math.atan2(kdy, kdx);
+        } else if (this.mouseArena.active) {
+          initialRushAngle = Math.atan2(this.mouseArena.y - this.py, this.mouseArena.x - this.px);
+        }
+        this.pInjuredSpeakerRushTimer = 7.0;
+        this.pInjuredSpeakerRushAngle = initialRushAngle;
+        this.pInjuredSpeakerRushOrbsLeft = 35;
+        this.pInjuredSpeakerRushOrbTick = 0.02;
+        this.pAngle = initialRushAngle;
+        this.pAttackKind = 'speaker_jetpack';
+        this.pCastAnim = 0.85;
+        this.shockwaves.push({
+          x: this.px,
+          y: this.py,
+          radius: 24,
+          maxRadius: 190,
+          color: '#ea580c',
+          life: 0.36,
+          maxLife: 0.36,
+        });
+        this.spawnFloatingText(this.px, this.py - 64, '🚀 РАШ 7с (35 ОРБОВ ПРЯМО)!', '#fb923c', true);
+      } else if (slot === 7) {
+        // Выстрел ножем - стреляешь ножом во врага, если попадёт — застревает нанеся 288 урона [кд 8с] (125 × 2.3)
+        this.sfx.hammerSpin();
+        this.pAttackKind = 'injured_speakerman_knife_shot';
+        this.pSwing = 1;
+        const hands = getHeroHandWorldPositions(
+          this.charId,
+          this.px,
+          this.py,
+          this.pRadius,
+          this.getPlayerSpriteOpts()
+        );
+        const throwOrigin = hands[1] ?? core;
+        const shotAng = this.autoAim
+          ? Math.atan2(nearest.y - throwOrigin.y, nearest.x - throwOrigin.x)
+          : aimAngle;
+        this.pushPlayerProjectile({
+          fromPlayer: true,
+          x: throwOrigin.x + Math.cos(shotAng) * 16,
+          y: throwOrigin.y + Math.sin(shotAng) * 16,
+          vx: Math.cos(shotAng) * 1040,
+          vy: Math.sin(shotAng) * 1040,
+          radius: 17,
+          damage: 288,
+          knockback: 260,
+          color: '#ef4444',
+          coreColor: '#fecaca',
+          life: 2.2,
+          kind: 'knife',
+          spinAngle: shotAng,
+          uncatchableByDetainer: true,
+        });
+        this.spawnBurst(throwOrigin.x, throwOrigin.y, '#ef4444', 10);
+        this.spawnFloatingText(this.px, this.py - 56, '🗡️ ВЫСТРЕЛ НОЖОМ!', '#fb7185');
+      }
     } else if (this.charId === 'clockman') {
       const hands = getHeroHandWorldPositions(
         this.charId,
@@ -3480,13 +3769,23 @@ export class ArenaEngine {
           : this.charId === 'injured_tvman' || this.charId === 'injured_titan'
             ? Math.min(1, this.pTvmanClawAbsorbTimer / 0.32)
             : 0,
-      speakerCoreLaserActive: this.charId === 'speakerman' && this.pSpeakerCoreLaserActive,
-      speakerJetpackActive: this.charId === 'speakerman' && this.pSpeakerJetpackTimer > 0,
-      speakerSpinActive: this.charId === 'speakerman' && this.pSpeakerSpinTimer > 0,
+      speakerCoreLaserActive:
+        (this.charId === 'speakerman' && this.pSpeakerCoreLaserActive) ||
+        (this.charId === 'injured_speakerman' && (this.pInjuredSpeakerCoreActive || this.pInjuredSpeakerSpinTimer > 0)),
+      speakerJetpackActive:
+        (this.charId === 'speakerman' && this.pSpeakerJetpackTimer > 0) ||
+        (this.charId === 'injured_speakerman' && (this.pInjuredSpeakerRushTimer > 0 || this.pInjuredSpeakerStabLeapTimer > 0)),
+      speakerSpinActive:
+        (this.charId === 'speakerman' && this.pSpeakerSpinTimer > 0) ||
+        (this.charId === 'injured_speakerman' && this.pInjuredSpeakerSpinTimer > 0),
       speakerSoundBlastProgress:
         this.charId === 'speakerman' && this.pSpeakerSoundBlastTimer > 0
           ? Math.max(0, Math.min(1, (2.22 - this.pSpeakerSoundBlastTimer) / 2.22))
-          : 0,
+          : this.charId === 'injured_speakerman' && this.pInjuredSpeakerSoundBlastTimer > 0
+            ? this.pInjuredSpeakerSoundBlastTimer > 2.5
+              ? Math.max(0, Math.min(0.19, ((2.86 - this.pInjuredSpeakerSoundBlastTimer) / 0.36) * 0.19))
+              : Math.max(0.19, Math.min(1, 0.19 + ((2.5 - this.pInjuredSpeakerSoundBlastTimer) / 2.5) * 0.81))
+            : 0,
       speakerKnifeMissing: this.charId === 'speakerman' && this.pSpeakerKnifeTimer > 0,
       injuredAbsorbActive: (this.charId === 'injured_tvman' || this.charId === 'injured_titan') && this.pInjuredAbsorbActive,
       injuredHeldOrb:
@@ -3882,6 +4181,17 @@ export class ArenaEngine {
       const origin = beam.getOrigin();
       const nearest = this.getNearestLivingTarget();
       beam.angle = Math.atan2(nearest.y - origin.y, nearest.x - origin.x);
+    }
+    if (!beam.fromPlayer && !this.isPvpMode) {
+      const origin = beam.getOrigin();
+      const distMain = Math.hypot(origin.x - this.ex, origin.y - this.ey);
+      const distAlly = this.allyActive && this.allyHp > 0 ? Math.hypot(origin.x - this.allyEx, origin.y - this.allyEy) : Infinity;
+      const srcKey: 'main' | 'ally' = distAlly < distMain ? 'ally' : 'main';
+      if (this.shouldDivertEnemyAttack(srcKey)) {
+        beam.angle += Math.PI + (Math.random() - 0.5) * 0.42;
+        beam.trackRate = 0;
+        beam.followOwnerAim = false;
+      }
     }
     this.computeBeamEndpoints(beam);
     this.beams.push(beam);
@@ -4363,6 +4673,45 @@ export class ArenaEngine {
     this.damageTarget('main', amount, kbx, kby, color);
   }
 
+  private stopInjuredSpeakermanCoreLaser(showText = true) {
+    this.pInjuredSpeakerCoreActive = false;
+    this.pInjuredSpeakerCoreTimer = 0;
+    this.pInjuredSpeakerCoreSfxTimer = 0;
+    for (let i = this.beams.length - 1; i >= 0; i--) {
+      if (this.beams[i].tag === 'injured_speakerman_core') {
+        this.beams.splice(i, 1);
+      }
+    }
+    const activeSkills = this.getActiveSkillsForPlayer();
+    if (activeSkills[2]) {
+      this.cooldowns[2] = activeSkills[2].cooldown;
+      this.cooldowns = [...this.cooldowns];
+    }
+    if (showText) {
+      this.spawnFloatingText(this.px, this.py - 58, '🔴 ЛАЗЕР ЯДРА ВЫКЛ', '#f87171');
+    }
+    this.emitHud();
+  }
+
+  private shouldDivertEnemyAttack(sourceKey: 'main' | 'ally'): boolean {
+    if (this.isPvpMode || this.charId !== 'injured_speakerman') return false;
+    const hasKnife =
+      sourceKey === 'ally' ? this.pInjuredSpeakerEyeKnifeAlly : this.pInjuredSpeakerEyeKnifeMain;
+    if (!hasKnife) return false;
+    if (this.pInjuredSpeakerDivertWindow <= 0) {
+      this.pInjuredSpeakerDivertWindow = 0.14;
+      this.pInjuredSpeakerDivertRoll = Math.random() < 0.25;
+    }
+    if (this.pInjuredSpeakerDivertRoll && this.pInjuredSpeakerDivertTextCd <= 0) {
+      this.pInjuredSpeakerDivertTextCd = 1.1;
+      const tx = sourceKey === 'ally' ? this.allyEx : this.ex;
+      const ty = sourceKey === 'ally' ? this.allyEy : this.ey;
+      const tr = sourceKey === 'ally' ? this.allyRadius : this.eRadius;
+      this.spawnFloatingText(tx, ty - tr - 30, '🔪 ПОМЕХА В ГЛАЗУ!', '#fb7185', true);
+    }
+    return this.pInjuredSpeakerDivertRoll;
+  }
+
   private isPlayerAbsorbingLasers(): boolean {
     return (
       (this.charId === 'tvman' && this.pTvmanAbsorbTimer > 0) ||
@@ -4639,6 +4988,14 @@ export class ArenaEngine {
     ) {
       this.pCastAnim = Math.max(this.pCastAnim, 0.55);
     } else if (
+      this.charId === 'injured_speakerman' &&
+      (this.pInjuredSpeakerCoreActive ||
+        this.pInjuredSpeakerSoundBlastTimer > 0 ||
+        this.pInjuredSpeakerSpinTimer > 0 ||
+        this.pInjuredSpeakerBlasterBurstLeft > 0)
+    ) {
+      this.pCastAnim = Math.max(this.pCastAnim, 0.58);
+    } else if (
       this.charId === 'injured_titan' &&
       (this.pInjuredTitanDualLaserActive || this.pInjuredTitanYouAreMineTimer > 0)
     ) {
@@ -4854,12 +5211,6 @@ export class ArenaEngine {
     const hero = CHARACTERS[this.charId];
     const nearest = this.getNearestLivingTarget();
 
-    if (!this.autoAim && this.mouseArena.active) {
-      this.pAngle = Math.atan2(this.mouseArena.y - this.py, this.mouseArena.x - this.px);
-    } else {
-      this.pAngle = Math.atan2(nearest.y - this.py, nearest.x - this.px);
-    }
-
     let mx = this.joystickVec.x;
     let my = this.joystickVec.y;
     if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) my -= 1;
@@ -4871,6 +5222,32 @@ export class ArenaEngine {
     if (mag > 1) {
       mx /= mag;
       my /= mag;
+    }
+
+    if (this.charId === 'injured_speakerman' && this.pInjuredSpeakerRushTimer > 0) {
+      // Rush: NO auto-aim! Player steers forward where looking or pressing movement
+      if (mag > 0.15) {
+        const desired = Math.atan2(my, mx);
+        const diff = Math.atan2(
+          Math.sin(desired - this.pInjuredSpeakerRushAngle),
+          Math.cos(desired - this.pInjuredSpeakerRushAngle)
+        );
+        this.pInjuredSpeakerRushAngle += Math.sign(diff) * Math.min(Math.abs(diff), dt * 5.2);
+      } else if (this.mouseArena.active) {
+        const desired = Math.atan2(this.mouseArena.y - this.py, this.mouseArena.x - this.px);
+        const diff = Math.atan2(
+          Math.sin(desired - this.pInjuredSpeakerRushAngle),
+          Math.cos(desired - this.pInjuredSpeakerRushAngle)
+        );
+        this.pInjuredSpeakerRushAngle += Math.sign(diff) * Math.min(Math.abs(diff), dt * 5.2);
+      }
+      this.pAngle = this.pInjuredSpeakerRushAngle;
+    } else if (this.charId === 'injured_speakerman' && this.pInjuredSpeakerSoundBlastTimer > 0) {
+      this.pAngle = this.pInjuredSpeakerSoundBlastAngle;
+    } else if (!this.autoAim && this.mouseArena.active) {
+      this.pAngle = Math.atan2(this.mouseArena.y - this.py, this.mouseArena.x - this.px);
+    } else {
+      this.pAngle = Math.atan2(nearest.y - this.py, nearest.x - this.px);
     }
 
     let currentSpeed = hero.speed;
@@ -5914,6 +6291,397 @@ export class ArenaEngine {
       }
     }
 
+    // Injured Overloaded Upgrade Titan Speaker Man timers & mechanics
+    if (this.pInjuredSpeakerDivertWindow > 0) {
+      this.pInjuredSpeakerDivertWindow = Math.max(0, this.pInjuredSpeakerDivertWindow - dt);
+    }
+    if (this.pInjuredSpeakerDivertTextCd > 0) {
+      this.pInjuredSpeakerDivertTextCd = Math.max(0, this.pInjuredSpeakerDivertTextCd - dt);
+    }
+
+    if (this.charId === 'injured_speakerman') {
+      // Shoulder teleport eye-knife stab animation
+      if (this.pInjuredSpeakerStabLeapTimer > 0) {
+        this.pInjuredSpeakerStabLeapTimer = Math.max(0, this.pInjuredSpeakerStabLeapTimer - dt);
+        currentSpeed = 0;
+        const targetAlive =
+          this.pInjuredSpeakerStabTargetKey === 'ally'
+            ? this.allyActive && this.allyHp > 0
+            : this.eHp > 0 && !(this.enemyId === 'astroufo' && this.eAstroPhase === 'cutscene');
+        if (targetAlive && this.pInjuredSpeakerStabTargetKey) {
+          const tx = this.pInjuredSpeakerStabTargetKey === 'ally' ? this.allyEx : this.ex;
+          const ty = this.pInjuredSpeakerStabTargetKey === 'ally' ? this.allyEy : this.ey;
+          const tr = this.pInjuredSpeakerStabTargetKey === 'ally' ? this.allyRadius : this.eRadius;
+          this.px = Math.max(this.pRadius + 20, Math.min(ARENA_W - this.pRadius - 20, tx));
+          this.py = Math.max(this.pRadius + 20, Math.min(ARENA_H - this.pRadius - 20, ty - tr - 14));
+          this.pAngle = Math.atan2(ty - this.py, tx - this.px);
+          if (!this.pInjuredSpeakerStabDidHit && this.pInjuredSpeakerStabLeapTimer <= 0.28) {
+            this.pInjuredSpeakerStabDidHit = true;
+            this.sfx.hammerHit();
+            this.screenShake = Math.min(18, this.screenShake + 11);
+            this.slashes.push({
+              x: tx,
+              y: ty - tr * 0.45,
+              angle: Math.PI / 2,
+              radius: 115,
+              color: '#dc2626',
+              isSmash: true,
+              life: 0.28,
+              maxLife: 0.28,
+            });
+            this.shockwaves.push({
+              x: tx,
+              y: ty - tr * 0.45,
+              radius: 16,
+              maxRadius: 155,
+              color: '#ef4444',
+              life: 0.3,
+              maxLife: 0.3,
+            });
+            this.damageTarget(this.pInjuredSpeakerStabTargetKey, 288, 0, 90, '#dc2626');
+            if (this.pInjuredSpeakerStabTargetKey === 'ally') {
+              this.pInjuredSpeakerEyeKnifeAlly = true;
+            } else {
+              this.pInjuredSpeakerEyeKnifeMain = true;
+            }
+            this.pInjuredSpeakerEyeKnifeTick = 0.2;
+            this.spawnBurst(tx, ty - tr * 0.45, '#dc2626', 24);
+            this.spawnFloatingText(
+              tx,
+              ty - tr - 32,
+              '🔪 НОЖ В ГЛАЗУ! 16 DPS + 25% ПРОМАХ',
+              '#ef4444',
+              true
+            );
+          }
+        }
+        if (this.pInjuredSpeakerStabLeapTimer <= 0) {
+          // Hop back off enemy shoulders to a safe spacing
+          const backAng = Math.atan2(
+            this.pInjuredSpeakerStabReturnY - this.py,
+            this.pInjuredSpeakerStabReturnX - this.px
+          );
+          const hopDist = 135;
+          this.px = Math.max(this.pRadius + 24, Math.min(ARENA_W - this.pRadius - 24, this.px + Math.cos(backAng) * hopDist));
+          this.py = Math.max(this.pRadius + 24, Math.min(ARENA_H - this.pRadius - 24, this.py + Math.sin(backAng) * hopDist));
+          this.afterimages.push({
+            kind: 'hero',
+            x: this.px,
+            y: this.py,
+            angle: this.pAngle,
+            life: 0.22,
+            maxLife: 0.22,
+          });
+          this.pInjuredSpeakerStabTargetKey = null;
+        }
+      }
+
+      // Permanent eye-knife 7 DPS bleed for the entire match
+      if (this.pInjuredSpeakerEyeKnifeMain || this.pInjuredSpeakerEyeKnifeAlly) {
+        if (this.eHp <= 0) this.pInjuredSpeakerEyeKnifeMain = false;
+        if (!this.allyActive || this.allyHp <= 0) this.pInjuredSpeakerEyeKnifeAlly = false;
+        if (this.pInjuredSpeakerEyeKnifeMain || this.pInjuredSpeakerEyeKnifeAlly) {
+          this.pInjuredSpeakerEyeKnifeTick -= dt;
+          if (this.pInjuredSpeakerEyeKnifeMain && Math.random() < 0.25) {
+            this.addParticle({
+              x: this.ex + (Math.random() - 0.5) * 18,
+              y: this.ey - this.eRadius * 0.52 + (Math.random() - 0.5) * 12,
+              vx: (Math.random() - 0.5) * 50,
+              vy: 28 + Math.random() * 50,
+              size: 4,
+              color: Math.random() > 0.35 ? '#dc2626' : '#fecaca',
+              life: 0.26,
+              maxLife: 0.26,
+            });
+          }
+          if (this.pInjuredSpeakerEyeKnifeAlly && Math.random() < 0.25) {
+            this.addParticle({
+              x: this.allyEx + (Math.random() - 0.5) * 16,
+              y: this.allyEy - this.allyRadius * 0.52 + (Math.random() - 0.5) * 12,
+              vx: (Math.random() - 0.5) * 50,
+              vy: 28 + Math.random() * 50,
+              size: 4,
+              color: Math.random() > 0.35 ? '#dc2626' : '#fecaca',
+              life: 0.26,
+              maxLife: 0.26,
+            });
+          }
+          if (this.pInjuredSpeakerEyeKnifeTick <= 0) {
+            this.pInjuredSpeakerEyeKnifeTick = 1.0;
+            if (this.pInjuredSpeakerEyeKnifeMain && this.eHp > 0 && !(this.enemyId === 'astroufo' && this.eAstroPhase === 'cutscene')) {
+              this.damageTarget('main', 16, 0, 0, '#dc2626'); // 16 DPS continuously (7 × 2.3)
+            }
+            if (this.pInjuredSpeakerEyeKnifeAlly && this.allyActive && this.allyHp > 0) {
+              this.damageTarget('ally', 16, 0, 0, '#dc2626');
+            }
+          }
+        }
+      }
+
+      // Clean up thrown knives on defeated targets
+      if (this.pInjuredSpeakerThrownKnives.length > 0) {
+        this.pInjuredSpeakerThrownKnives = this.pInjuredSpeakerThrownKnives.filter((k) =>
+          k.targetKey === 'ally' ? this.allyActive && this.allyHp > 0 : this.eHp > 0
+        );
+      }
+
+      // Core Laser: 150 DPS, max 5s, toggle off anytime, -40% speed
+      if (this.pInjuredSpeakerCoreActive) {
+        currentSpeed *= 0.6;
+        this.pInjuredSpeakerCoreTimer = Math.max(0, this.pInjuredSpeakerCoreTimer - dt);
+        this.pInjuredSpeakerCoreSfxTimer -= dt;
+        if (this.pInjuredSpeakerCoreSfxTimer <= 0) {
+          this.pInjuredSpeakerCoreSfxTimer = 0.85;
+          this.sfx.laser(1.05);
+        }
+        if (this.pInjuredSpeakerCoreTimer <= 0) {
+          this.stopInjuredSpeakermanCoreLaser(true);
+        }
+      }
+
+      // Blasters 10-orb burst (5 pairs = 5 from each arm cannon, 35 dmg each)
+      if (this.pInjuredSpeakerBlasterBurstLeft > 0) {
+        this.pInjuredSpeakerBlasterBurstTick -= dt;
+        if (this.pInjuredSpeakerBlasterBurstTick <= 0) {
+          this.pInjuredSpeakerBlasterBurstTick = 0.085;
+          this.pInjuredSpeakerBlasterBurstLeft -= 1;
+          this.pAttackKind = 'injured_speakerman_blasters';
+          this.pCastAnim = 1;
+          this.sfx.orb();
+          const hands = getHeroHandWorldPositions(
+            this.charId,
+            this.px,
+            this.py,
+            this.pRadius,
+            this.getPlayerSpriteOpts()
+          );
+          const jitter = (this.pInjuredSpeakerBlasterBurstLeft - 2) * 0.025;
+          for (const muzzle of hands) {
+            const shotAng =
+              this.autoAim && this.pInjuredSpeakerRushTimer <= 0
+                ? Math.atan2(nearest.y - muzzle.y, nearest.x - muzzle.x) + jitter * 0.45
+                : this.pAngle + jitter;
+            this.pushPlayerProjectile({
+              fromPlayer: true,
+              x: muzzle.x + Math.cos(shotAng) * 14,
+              y: muzzle.y + Math.sin(shotAng) * 14,
+              vx: Math.cos(shotAng) * 840,
+              vy: Math.sin(shotAng) * 840,
+              radius: 15,
+              damage: 81,
+              knockback: 185,
+              color: '#ef4444',
+              coreColor: '#fecaca',
+              life: 2.1,
+              splashRadius: 60,
+              kind: 'orb',
+            });
+            this.spawnBurst(muzzle.x, muzzle.y, '#ef4444', 6);
+          }
+        }
+      }
+
+      // Sound Blast: cross arms on head -> sharp drop + straight directional scream (20/0.2s for 2.5s, 100% slow on both, slight pushback)
+      if (this.pInjuredSpeakerSoundBlastTimer > 0) {
+        this.pInjuredSpeakerSoundBlastTimer = Math.max(0, this.pInjuredSpeakerSoundBlastTimer - dt);
+        currentSpeed = 0; // 100% self slow
+        this.pvx = 0;
+        this.pvy = 0;
+        this.pAngle = this.pInjuredSpeakerSoundBlastAngle;
+        if (!this.pInjuredSpeakerSoundBlastTriggered && this.pInjuredSpeakerSoundBlastTimer <= 2.5) {
+          this.pInjuredSpeakerSoundBlastTriggered = true;
+          this.pInjuredSpeakerSoundBlastTick = 0;
+          this.sfx.utsmSoundWave();
+          this.screenShake = Math.min(20, this.screenShake + 13);
+          this.shockwaves.push({
+            x: this.px + Math.cos(this.pInjuredSpeakerSoundBlastAngle) * 32,
+            y: this.py + Math.sin(this.pInjuredSpeakerSoundBlastAngle) * 32,
+            radius: 20,
+            maxRadius: 240,
+            color: '#ef4444',
+            life: 0.4,
+            maxLife: 0.4,
+          });
+          this.spawnFloatingText(this.px, this.py - 68, '🔊 ЗВУКОВОЙ ВЗРЫВ!', '#ef4444', true);
+          if (this.isPvpMode) {
+            this.onPvpEvent?.({
+              kind: 'pvp_slow',
+              factor: 0,
+              duration: 2.5,
+            });
+          }
+        }
+        if (this.pInjuredSpeakerSoundBlastTriggered) {
+          const dirX = Math.cos(this.pInjuredSpeakerSoundBlastAngle);
+          const dirY = Math.sin(this.pInjuredSpeakerSoundBlastAngle);
+          const blastLength = 640;
+          const blastHalfWidth = 115;
+          if (Math.random() < 0.55) {
+            const distP = 35 + Math.random() * 140;
+            const perp = (Math.random() - 0.5) * blastHalfWidth * 1.1;
+            this.addParticle({
+              x: this.px + dirX * distP - dirY * perp,
+              y: this.py + dirY * distP + dirX * perp,
+              vx: dirX * 520,
+              vy: dirY * 520,
+              size: 5.5,
+              color: Math.random() > 0.35 ? '#ef4444' : '#fecaca',
+              life: 0.34,
+              maxLife: 0.34,
+            });
+          }
+          // Gentle continuous pushback for targets inside the straight hitbox
+          for (const t of this.getLivingTargets()) {
+            const rx = t.x - this.px;
+            const ry = t.y - this.py;
+            const along = rx * dirX + ry * dirY;
+            const perpDist = Math.abs(-rx * dirY + ry * dirX);
+            if (along >= -t.radius * 0.4 && along <= blastLength + t.radius && perpDist <= blastHalfWidth + t.radius) {
+              const push = 62 * dt;
+              if (t.key === 'ally') {
+                const apad = this.allyRadius + 24;
+                this.allyEx = Math.max(apad, Math.min(ARENA_W - apad, this.allyEx + dirX * push));
+                this.allyEy = Math.max(apad, Math.min(ARENA_H - apad, this.allyEy + dirY * push));
+              } else {
+                const bpad = this.eRadius + 24;
+                this.ex = Math.max(bpad, Math.min(ARENA_W - bpad, this.ex + dirX * push));
+                this.ey = Math.max(bpad, Math.min(ARENA_H - bpad, this.ey + dirY * push));
+              }
+            }
+          }
+          this.pInjuredSpeakerSoundBlastTick -= dt;
+          if (this.pInjuredSpeakerSoundBlastTick <= 0) {
+            this.pInjuredSpeakerSoundBlastTick = 0.2;
+            for (const t of this.getLivingTargets()) {
+              const rx = t.x - this.px;
+              const ry = t.y - this.py;
+              const along = rx * dirX + ry * dirY;
+              const perpDist = Math.abs(-rx * dirY + ry * dirX);
+              if (along >= -t.radius * 0.4 && along <= blastLength + t.radius && perpDist <= blastHalfWidth + t.radius) {
+                this.damageTarget(t.key, 46, dirX * 55, dirY * 55, '#fb7185');
+              }
+            }
+          }
+        }
+      }
+
+      // Spin: flies up, spins 360 firing core laser everywhere — 65 dmg / 0.5s map-wide, neither player nor enemy can move
+      if (this.pInjuredSpeakerSpinTimer > 0) {
+        this.pInjuredSpeakerSpinTimer = Math.max(0, this.pInjuredSpeakerSpinTimer - dt);
+        currentSpeed = 0;
+        this.pvx = 0;
+        this.pvy = 0;
+        this.pInjuredSpeakerSpinTick -= dt;
+        this.pInjuredSpeakerSpinSfxTimer -= dt;
+        this.screenShake = Math.max(this.screenShake, 4.5);
+        if (this.pInjuredSpeakerSpinSfxTimer <= 0) {
+          this.pInjuredSpeakerSpinSfxTimer = 0.6;
+          this.sfx.laser(0.95);
+        }
+        if (Math.random() < 0.72) {
+          const sparkAng = Math.random() * Math.PI * 2;
+          this.addParticle({
+            x: this.px + Math.cos(sparkAng) * (this.pRadius * 1.4),
+            y: this.py + Math.sin(sparkAng) * (this.pRadius * 1.2),
+            vx: Math.cos(sparkAng) * 320,
+            vy: Math.sin(sparkAng) * 320,
+            size: 6,
+            color: Math.random() > 0.35 ? '#ef4444' : '#fecaca',
+            life: 0.28,
+            maxLife: 0.28,
+          });
+        }
+        if (this.pInjuredSpeakerSpinTick <= 0) {
+          this.pInjuredSpeakerSpinTick = 0.5;
+          this.shockwaves.push({
+            x: this.px,
+            y: this.py,
+            radius: 30,
+            maxRadius: 920,
+            color: '#f43f5e',
+            life: 0.42,
+            maxLife: 0.42,
+          });
+          for (const t of this.getLivingTargets()) {
+            this.damageTarget(t.key, 150, 0, 0, '#f43f5e');
+            this.spawnBurst(t.x, t.y, '#ef4444', 12);
+          }
+          if (this.isPvpMode) {
+            this.onPvpEvent?.({
+              kind: 'pvp_slow',
+              factor: 0,
+              duration: 0.55,
+            });
+          }
+        }
+      }
+
+      // Rush: 7s forward flight + 35 straight orbs (25 dmg each, NO auto-aim)
+      if (this.pInjuredSpeakerRushTimer > 0) {
+        this.pInjuredSpeakerRushTimer = Math.max(0, this.pInjuredSpeakerRushTimer - dt);
+        this.pInjuredSpeakerRushOrbTick -= dt;
+        const flySpeed = hero.speed * 1.45;
+        this.px += Math.cos(this.pInjuredSpeakerRushAngle) * flySpeed * dt;
+        this.py += Math.sin(this.pInjuredSpeakerRushAngle) * flySpeed * dt;
+        currentSpeed = 0; // movement driven strictly forward along facing direction
+        if (Math.random() < 0.55) {
+          this.afterimages.push({
+            kind: 'hero',
+            x: this.px,
+            y: this.py,
+            angle: this.pInjuredSpeakerRushAngle,
+            life: 0.16,
+            maxLife: 0.16,
+          });
+        }
+        if (Math.random() < 0.65) {
+          this.addParticle({
+            x: this.px - Math.cos(this.pInjuredSpeakerRushAngle) * 24 + (Math.random() - 0.5) * 18,
+            y: this.py - Math.sin(this.pInjuredSpeakerRushAngle) * 24 + (Math.random() - 0.5) * 18,
+            vx: -Math.cos(this.pInjuredSpeakerRushAngle) * 170 + (Math.random() - 0.5) * 45,
+            vy: -Math.sin(this.pInjuredSpeakerRushAngle) * 170 + (Math.random() - 0.5) * 45,
+            size: 6,
+            color: Math.random() > 0.35 ? '#ef4444' : '#fb923c',
+            life: 0.25,
+            maxLife: 0.25,
+          });
+        }
+        while (this.pInjuredSpeakerRushOrbTick <= 0 && this.pInjuredSpeakerRushOrbsLeft > 0) {
+          this.pInjuredSpeakerRushOrbTick += 0.2; // 35 orbs over 7.0s
+          const shotIdx = 35 - this.pInjuredSpeakerRushOrbsLeft;
+          this.pInjuredSpeakerRushOrbsLeft -= 1;
+          const hands = getHeroHandWorldPositions(
+            this.charId,
+            this.px,
+            this.py,
+            this.pRadius,
+            this.getPlayerSpriteOpts()
+          );
+          const muzzle = hands[shotIdx % 2] ?? { x: this.px, y: this.py };
+          const straightAng = this.pInjuredSpeakerRushAngle; // NO auto-aim!
+          this.pushPlayerProjectile({
+            fromPlayer: true,
+            x: muzzle.x + Math.cos(straightAng) * 16,
+            y: muzzle.y + Math.sin(straightAng) * 16,
+            vx: Math.cos(straightAng) * 900,
+            vy: Math.sin(straightAng) * 900,
+            radius: 13,
+            damage: 58,
+            knockback: 110,
+            color: '#f97316',
+            coreColor: '#fef08a',
+            life: 2.0,
+            splashRadius: 42,
+            kind: 'orb',
+          });
+          this.spawnBurst(muzzle.x, muzzle.y, '#ef4444', 4);
+          if (shotIdx % 2 === 0) this.sfx.orb();
+          this.pCastAnim = Math.max(this.pCastAnim, 0.55);
+          if (this.pInjuredSpeakerRushOrbsLeft <= 0) break;
+        }
+      }
+    }
+
     if (this.pDashTimer > 0) {
       this.pDashTimer -= dt;
       this.px += this.pDashVx * dt;
@@ -6087,6 +6855,7 @@ export class ArenaEngine {
       this.pTvmanScreenFreezeMainTimer > 0 ||
       this.pClockTimeStopTimer > 0 ||
       this.eClockFreezeTimer > 0 ||
+      (this.charId === 'injured_speakerman' && this.pInjuredSpeakerSpinTimer > 0) ||
       (this.charId === 'injured_titan' &&
         this.pInjuredTitanYouAreMineTimer > 0 &&
         this.pInjuredTitanYouAreMineTargetKey === 'main')
@@ -6198,6 +6967,9 @@ export class ArenaEngine {
     }
     if (this.pSpeakerSoundBlastEnemySlowMain > 0) {
       bossSlowMult = Math.min(bossSlowMult, 0.25);
+    }
+    if (this.charId === 'injured_speakerman' && this.pInjuredSpeakerSoundBlastTimer > 0) {
+      bossSlowMult = 0; // 100% slowed during Sound Blast
     }
     if (this.pInjuredTitanSlowMain > 0) {
       bossSlowMult = Math.min(bossSlowMult, 0.7);
@@ -7313,6 +8085,7 @@ export class ArenaEngine {
       this.pTvmanScreenFreezeAllyTimer > 0 ||
       this.pClockTimeStopTimer > 0 ||
       this.allyClockFreezeTimer > 0 ||
+      (this.charId === 'injured_speakerman' && this.pInjuredSpeakerSpinTimer > 0) ||
       (this.charId === 'injured_titan' &&
         this.pInjuredTitanYouAreMineTimer > 0 &&
         this.pInjuredTitanYouAreMineTargetKey === 'ally')
@@ -7401,6 +8174,9 @@ export class ArenaEngine {
     }
     if (this.pSpeakerSoundBlastEnemySlowAlly > 0) {
       allySlowMult = Math.min(allySlowMult, 0.25);
+    }
+    if (this.charId === 'injured_speakerman' && this.pInjuredSpeakerSoundBlastTimer > 0) {
+      allySlowMult = 0; // 100% slowed during Sound Blast
     }
     if (this.pInjuredTitanSlowAlly > 0) {
       allySlowMult = Math.min(allySlowMult, 0.7);
@@ -7559,6 +8335,20 @@ export class ArenaEngine {
 
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const p = this.projectiles[i];
+      if (!p.fromPlayer && !p.eyeKnifeChecked) {
+        p.eyeKnifeChecked = true;
+        if (!this.isPvpMode && this.charId === 'injured_speakerman') {
+          const distMain = Math.hypot(p.x - this.ex, p.y - this.ey);
+          const distAlly = this.allyActive && this.allyHp > 0 ? Math.hypot(p.x - this.allyEx, p.y - this.allyEy) : Infinity;
+          const srcKey: 'main' | 'ally' = distAlly < distMain ? 'ally' : 'main';
+          if (this.shouldDivertEnemyAttack(srcKey)) {
+            const spd = Math.hypot(p.vx, p.vy);
+            const revAng = Math.atan2(-p.vy, -p.vx) + (Math.random() - 0.5) * 0.4;
+            p.vx = Math.cos(revAng) * spd;
+            p.vy = Math.sin(revAng) * spd;
+          }
+        }
+      }
       if (p.kind === 'scythe' && p.fromPlayer) {
         const targets = this.getLivingTargets();
         const lock =
@@ -7694,6 +8484,24 @@ export class ArenaEngine {
               this.sfx.explosion(0.36);
               this.screenShake = Math.min(18, this.screenShake + 10);
               this.pTitanHammerThrownTimer = Math.min(this.pTitanHammerThrownTimer, 0.18);
+            } else if (p.kind === 'knife') {
+              this.sfx.hammerHit();
+              this.screenShake = Math.min(16, this.screenShake + 7);
+              this.spawnBurst(p.x, p.y, '#dc2626', 16);
+              if (this.charId === 'injured_speakerman') {
+                const hitOffsetX = Math.max(-target.radius * 0.55, Math.min(target.radius * 0.55, p.x - target.x));
+                const hitOffsetY = Math.max(-target.radius * 0.55, Math.min(target.radius * 0.55, p.y - target.y));
+                this.pInjuredSpeakerThrownKnives.push({
+                  targetKey: target.key,
+                  offsetX: hitOffsetX,
+                  offsetY: hitOffsetY,
+                  angle: ang + Math.PI,
+                });
+                if (this.pInjuredSpeakerThrownKnives.length > 8) {
+                  this.pInjuredSpeakerThrownKnives.shift();
+                }
+                this.spawnFloatingText(target.x, target.y - target.radius - 20, '🗡️ НОЖ ЗАСТРЯЛ! -288', '#fb7185', true);
+              }
             } else if (p.splashRadius || p.kind === 'orb') {
               this.sfx.explosion(p.splashRadius ? 0.3 : 0.24);
             }
@@ -8413,10 +9221,25 @@ export class ArenaEngine {
     if (this.charId === 'speakerman' && this.pSpeakerKnifeTimer > 0 && this.pSpeakerKnifeTargetKey === 'main' && this.eHp > 0) {
       drawSpeakerKnifeEmbedded(ctx, this.ex, this.ey, this.eRadius, this.time);
     }
+    // Embedded eye-knife & thrown knives from Injured Overloaded Upgrade Titan Speaker Man (main enemy)
+    if (this.charId === 'injured_speakerman' && this.eHp > 0) {
+      for (const k of this.pInjuredSpeakerThrownKnives) {
+        if (k.targetKey === 'main') {
+          drawSpeakerKnifeEmbedded(ctx, this.ex, this.ey, this.eRadius, this.time, {
+            offsetX: k.offsetX,
+            offsetY: k.offsetY,
+            angle: k.angle,
+          });
+        }
+      }
+      if (this.pInjuredSpeakerEyeKnifeMain) {
+        drawSpeakerKnifeEmbedded(ctx, this.ex, this.ey, this.eRadius, this.time, { isEye: true });
+      }
+    }
 
     // PvP Opponent Speaker Man infinite Core Laser beam visual
-    if (this.isPvpMode && this.pvpOpponentCharId === 'speakerman' && this.oppSpeakerCoreLaserActive && this.eHp > 0) {
-      const oppCore = getHeroCoreWorldPos('speakerman', this.ex, this.ey, this.eRadius * this.oppScaleMultiplier, this.getOpponentHeroSpriteOpts());
+    if (this.isPvpMode && (this.pvpOpponentCharId === 'speakerman' || this.pvpOpponentCharId === 'injured_speakerman') && this.oppSpeakerCoreLaserActive && this.eHp > 0) {
+      const oppCore = getHeroCoreWorldPos(this.pvpOpponentCharId, this.ex, this.ey, this.eRadius * this.oppScaleMultiplier, this.getOpponentHeroSpriteOpts());
       const endX = oppCore.x + Math.cos(this.eAngle) * 1350;
       const endY = oppCore.y + Math.sin(this.eAngle) * 1350;
       const pulse = 28 * (1 + Math.sin(this.time * 44) * 0.14);
@@ -8476,6 +9299,20 @@ export class ArenaEngine {
       drawEnemySprite(ctx, 'detainer', this.allyEx, this.allyEy, this.allyRadius, allyOpts);
       if (this.charId === 'speakerman' && this.pSpeakerKnifeTimer > 0 && this.pSpeakerKnifeTargetKey === 'ally' && this.allyHp > 0) {
         drawSpeakerKnifeEmbedded(ctx, this.allyEx, this.allyEy, this.allyRadius, this.time);
+      }
+      if (this.charId === 'injured_speakerman' && this.allyHp > 0) {
+        for (const k of this.pInjuredSpeakerThrownKnives) {
+          if (k.targetKey === 'ally') {
+            drawSpeakerKnifeEmbedded(ctx, this.allyEx, this.allyEy, this.allyRadius, this.time, {
+              offsetX: k.offsetX,
+              offsetY: k.offsetY,
+              angle: k.angle,
+            });
+          }
+        }
+        if (this.pInjuredSpeakerEyeKnifeAlly) {
+          drawSpeakerKnifeEmbedded(ctx, this.allyEx, this.allyEy, this.allyRadius, this.time, { isEye: true });
+        }
       }
 
       if (this.allyLaserWindup > 0) {
@@ -8924,6 +9761,84 @@ export class ArenaEngine {
       drawScytheProjectile(ctx, this.pExecScytheSpinX, this.pExecScytheSpinY, 36, this.pExecScytheSpinAngle, this.time);
     }
 
+    // Injured Overloaded Upgrade Titan Speaker Man: Straight Directional Sound Blast Wave Corridor
+    if (this.charId === 'injured_speakerman' && this.pInjuredSpeakerSoundBlastTimer > 0 && this.pInjuredSpeakerSoundBlastTriggered) {
+      const blastLen = 640;
+      const blastHalfW = 115;
+      const pulse = 0.8 + Math.abs(Math.sin(this.time * 26)) * 0.2;
+      ctx.save();
+      ctx.translate(this.px, this.py);
+      ctx.rotate(this.pInjuredSpeakerSoundBlastAngle);
+      ctx.globalCompositeOperation = 'lighter';
+      const grad = ctx.createLinearGradient(0, 0, blastLen, 0);
+      grad.addColorStop(0, `rgba(239, 68, 68, ${0.46 * pulse})`);
+      grad.addColorStop(0.65, `rgba(244, 63, 94, ${0.28 * pulse})`);
+      grad.addColorStop(1, 'rgba(239, 68, 68, 0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(10, -blastHalfW, blastLen, blastHalfW * 2);
+      ctx.strokeStyle = `rgba(254, 202, 202, ${0.45 * pulse})`;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(12, -blastHalfW);
+      ctx.lineTo(blastLen, -blastHalfW);
+      ctx.moveTo(12, blastHalfW);
+      ctx.lineTo(blastLen, blastHalfW);
+      ctx.stroke();
+      // Traveling curved sonic shock arcs moving straight forward
+      for (let w = 0; w < 6; w++) {
+        const prog = ((this.time * 3.4) + w / 6) % 1;
+        const wx = 26 + prog * (blastLen - 26);
+        const alpha = (1 - prog * 0.85) * 0.9 * pulse;
+        ctx.strokeStyle = w % 2 === 0 ? `rgba(239, 68, 68, ${alpha})` : `rgba(254, 202, 202, ${alpha})`;
+        ctx.lineWidth = w % 2 === 0 ? 7 : 3.5;
+        ctx.beginPath();
+        ctx.arc(wx - 42, 0, blastHalfW * 0.86, -0.78, 0.78);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Injured Overloaded Upgrade Titan Speaker Man: 360° Overloaded Core Laser Spin across entire arena
+    if (this.charId === 'injured_speakerman' && this.pInjuredSpeakerSpinTimer > 0) {
+      const corePos = this.getPlayerCorePos();
+      const baseAng = this.time * 14.5;
+      const rays = 6;
+      const rayLen = 1900;
+      const wPulse = 24 + Math.sin(this.time * 42) * 6;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.lineCap = 'round';
+      for (let r = 0; r < rays; r++) {
+        const a = baseAng + (r * Math.PI * 2) / rays;
+        const ex = corePos.x + Math.cos(a) * rayLen;
+        const ey = corePos.y + Math.sin(a) * rayLen;
+        ctx.globalAlpha = 0.25;
+        ctx.strokeStyle = '#dc2626';
+        ctx.lineWidth = wPulse * 2.5;
+        ctx.beginPath();
+        ctx.moveTo(corePos.x, corePos.y);
+        ctx.lineTo(ex, ey);
+        ctx.stroke();
+
+        ctx.globalAlpha = 0.85;
+        ctx.strokeStyle = '#ef4444';
+        ctx.lineWidth = wPulse * 1.1;
+        ctx.beginPath();
+        ctx.moveTo(corePos.x, corePos.y);
+        ctx.lineTo(ex, ey);
+        ctx.stroke();
+
+        ctx.globalAlpha = 0.96;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = wPulse * 0.36;
+        ctx.beginPath();
+        ctx.moveTo(corePos.x, corePos.y);
+        ctx.lineTo(ex, ey);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     // Melee punch & smash kinetic slash arcs
     if (this.slashes.length > 0) {
       ctx.save();
@@ -9098,6 +10013,10 @@ export class ArenaEngine {
         }
         if (p.kind === 'scythe') {
           drawScytheProjectile(ctx, p.x, p.y, p.radius, p.spinAngle ?? this.time * 22, this.time);
+          continue;
+        }
+        if (p.kind === 'knife') {
+          drawSpeakerKnifeProjectile(ctx, p.x, p.y, p.radius, Math.atan2(p.vy, p.vx), this.time);
           continue;
         }
 
@@ -9519,6 +10438,12 @@ export class ArenaEngine {
       injuredHasOrb: (this.charId === 'injured_tvman' || this.charId === 'injured_titan') && this.pInjuredHeldOrb !== null,
       injuredTitanDualLaserActive: this.charId === 'injured_titan' && this.pInjuredTitanDualLaserActive,
       injuredTitanYouAreMineRemaining: this.charId === 'injured_titan' ? this.pInjuredTitanYouAreMineTimer : 0,
+      injuredSpeakermanCoreLaserActive: this.charId === 'injured_speakerman' && this.pInjuredSpeakerCoreActive,
+      injuredSpeakermanRushRemaining: this.charId === 'injured_speakerman' ? this.pInjuredSpeakerRushTimer : 0,
+      injuredSpeakermanSpinRemaining: this.charId === 'injured_speakerman' ? this.pInjuredSpeakerSpinTimer : 0,
+      injuredSpeakermanSoundBlastRemaining: this.charId === 'injured_speakerman' ? this.pInjuredSpeakerSoundBlastTimer : 0,
+      injuredSpeakermanEyeKnifeStuck:
+        this.charId === 'injured_speakerman' && (this.pInjuredSpeakerEyeKnifeMain || this.pInjuredSpeakerEyeKnifeAlly),
       bruteAssistUsed: this.charId === 'brute' && this.pBruteAssistUsed,
       clockmanTimeStopRemaining: this.charId === 'clockman' ? this.pClockTimeStopTimer : 0,
       clockmanShurikenCount: this.charId === 'clockman' ? this.clockShurikens.length : 0,

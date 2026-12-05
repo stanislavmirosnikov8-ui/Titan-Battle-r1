@@ -19,6 +19,7 @@ const ALL_CHARACTER_IDS: CharacterId[] = [
   'tvman',
   'injured_tvman',
   'speakerman',
+  'injured_speakerman',
   'clockman',
 ];
 

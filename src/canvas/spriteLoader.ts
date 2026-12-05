@@ -61,6 +61,7 @@ const SPRITE_URLS: Partial<Record<SpriteKey, string>> = {
   clockman: './assets/aistudio/photo_2026-12-04_20-30-29_17338a66.jpg',
   clockman_shuriken: './assets/aistudio/photo_2026-12-04_20-30-25_0b25b9d4.jpg',
   injured_titan: './assets/aistudio/____________327_20261204234126_78babee8.png',
+  injured_speakerman: './assets/aistudio/image_45d27b4c.png',
   sandbox_dummy: './assets/aistudio/photo_2026-12-04_21-57-24_c0850eab.jpg',
 };
 
@@ -79,6 +80,9 @@ const BLACK_BG_KEYS = new Set<SpriteKey>([
   'sandbox_dummy',
 ]);
 
+// Sprites on solid black backgrounds with luminous red additive glow & JPEG ringing
+const BLACK_GLOW_KEYS = new Set<SpriteKey>(['injured_speakerman']);
+
 const cache = new Map<string, LoadedSprite>();
 const listeners = new Set<() => void>();
 let startedLoading = false;
@@ -89,7 +93,7 @@ function notifyListeners() {
   }
 }
 
-function detectBounds(canvas: HTMLCanvasElement): SpriteBounds {
+function detectBounds(canvas: HTMLCanvasElement, neckAlphaThreshold = 20): SpriteBounds {
   const w = canvas.width;
   const h = canvas.height;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
@@ -213,7 +217,7 @@ function detectBounds(canvas: HTMLCanvasElement): SpriteBounds {
   for (let y = yStart; y <= yEnd; y++) {
     let count = 0;
     for (let x = neckScanL; x <= neckScanR; x++) {
-      if (data[(y * w + x) * 4 + 3] > 20) count++;
+      if (data[(y * w + x) * 4 + 3] > neckAlphaThreshold) count++;
     }
     if (count < minRowCount) {
       minRowCount = count;
@@ -251,7 +255,10 @@ function buildTintCanvas(source: HTMLCanvasElement, fillStyle: string): HTMLCanv
   return tinted;
 }
 
-function processImageToSprite(img: HTMLImageElement, bgMode: 'white' | 'black' | 'none'): LoadedSprite {
+function processImageToSprite(
+  img: HTMLImageElement,
+  bgMode: 'white' | 'black' | 'black_glow' | 'none'
+): LoadedSprite {
   const w = img.naturalWidth || img.width;
   const h = img.naturalHeight || img.height;
   const raw = document.createElement('canvas');
@@ -293,6 +300,9 @@ function processImageToSprite(img: HTMLImageElement, bgMode: 'white' | 'black' |
       if (bgMode === 'white') {
         return minC >= 225 && maxC - minC <= 26;
       }
+      if (bgMode === 'black_glow') {
+        return maxC <= 22;
+      }
       return maxC <= 18;
     };
 
@@ -326,21 +336,205 @@ function processImageToSprite(img: HTMLImageElement, bgMode: 'white' | 'black' |
       enqueue(x, y - 1);
     }
 
-    for (let y = 1; y < h - 1; y++) {
-      for (let x = 1; x < w - 1; x++) {
-        const idx = y * w + x;
-        if (visited[idx]) continue;
+    if (bgMode === 'black_glow') {
+      // Remove isolated tiny background compression specks so trim stays tight
+      const compVisited = new Uint8Array(w * h);
+      const compQueue = new Int32Array(w * h);
+      for (let i = 0; i < w * h; i++) {
+        if (data[i * 4 + 3] > 0 && !compVisited[i]) {
+          let ch = 0;
+          let ct = 0;
+          compVisited[i] = 1;
+          compQueue[ct++] = i;
+          while (ch < ct) {
+            const c = compQueue[ch++];
+            const cx = c % w;
+            const cy = (c - cx) / w;
+            if (cx + 1 < w && !compVisited[c + 1] && data[(c + 1) * 4 + 3] > 0) {
+              compVisited[c + 1] = 1;
+              compQueue[ct++] = c + 1;
+            }
+            if (cx - 1 >= 0 && !compVisited[c - 1] && data[(c - 1) * 4 + 3] > 0) {
+              compVisited[c - 1] = 1;
+              compQueue[ct++] = c - 1;
+            }
+            if (cy + 1 < h && !compVisited[c + w] && data[(c + w) * 4 + 3] > 0) {
+              compVisited[c + w] = 1;
+              compQueue[ct++] = c + w;
+            }
+            if (cy - 1 >= 0 && !compVisited[c - w] && data[(c - w) * 4 + 3] > 0) {
+              compVisited[c - w] = 1;
+              compQueue[ct++] = c - w;
+            }
+          }
+          if (ct <= 12) {
+            for (let k = 0; k < ct; k++) {
+              const c = compQueue[k];
+              data[c * 4 + 3] = 0;
+              visited[c] = 1;
+            }
+          }
+        }
+      }
+
+      // Un-premultiply exterior-reachable pure-red additive glow pixels (leaves enclosed chest core opaque)
+      const redVisited = new Uint8Array(w * h);
+      const redQueue = new Int32Array(w * h);
+      let rh = 0;
+      let rt = 0;
+      const isPureRedGlow = (idx: number) => {
         const p = idx * 4;
-        if (data[p + 3] === 0) continue;
-        const hasClearedNeighbor =
-          visited[idx - 1] || visited[idx + 1] || visited[idx - w] || visited[idx + w];
-        if (hasClearedNeighbor) {
-          const minC = Math.min(data[p], data[p + 1], data[p + 2]);
-          const maxC = Math.max(data[p], data[p + 1], data[p + 2]);
-          if (bgMode === 'white' && minC >= 200 && maxC - minC <= 26) {
-            data[p + 3] = Math.round(data[p + 3] * 0.35);
-          } else if (bgMode === 'black' && maxC <= 30) {
-            data[p + 3] = Math.round(data[p + 3] * 0.35);
+        const r = data[p];
+        const mg = Math.max(data[p + 1], data[p + 2]);
+        return r > mg * 2.0 + 10 && mg <= 44;
+      };
+      const tryRed = (nx: number, ny: number) => {
+        if (nx < 0 || nx >= w || ny < 0 || ny >= h) return;
+        const ni = ny * w + nx;
+        if (!redVisited[ni] && data[ni * 4 + 3] > 0 && isPureRedGlow(ni)) {
+          redVisited[ni] = 1;
+          redQueue[rt++] = ni;
+        }
+      };
+      for (let i = 0; i < w * h; i++) {
+        if (data[i * 4 + 3] === 0) {
+          const x = i % w;
+          const y = (i - x) / w;
+          tryRed(x + 1, y);
+          tryRed(x - 1, y);
+          tryRed(x, y + 1);
+          tryRed(x, y - 1);
+        }
+      }
+      while (rh < rt) {
+        const idx = redQueue[rh++];
+        const x = idx % w;
+        const y = (idx - x) / w;
+        tryRed(x + 1, y);
+        tryRed(x - 1, y);
+        tryRed(x, y + 1);
+        tryRed(x, y - 1);
+      }
+      for (let k = 0; k < rt; k++) {
+        const idx = redQueue[k];
+        const p = idx * 4;
+        const r = data[p];
+        const g = data[p + 1];
+        const b = data[p + 2];
+        if (r <= 20) {
+          data[p + 3] = 0;
+        } else {
+          const t = Math.min(1, (r - 18) / 215);
+          data[p] = 255;
+          data[p + 1] = Math.min(255, Math.round(g * 0.45));
+          data[p + 2] = Math.min(255, Math.round(b * 0.35));
+          data[p + 3] = Math.round(Math.pow(t, 0.9) * 255);
+        }
+      }
+
+      // Clean dark neutral anti-alias fringe sitting between transparent background and bright silver armor
+      const fadeIdx: number[] = [];
+      const fadeMax: number[] = [];
+      for (let y = 1; y < h - 1; y++) {
+        for (let x = 1; x < w - 1; x++) {
+          const idx = y * w + x;
+          if (data[idx * 4 + 3] === 0 || redVisited[idx]) continue;
+          const p = idx * 4;
+          const r = data[p];
+          const g = data[p + 1];
+          const b = data[p + 2];
+          const mx = Math.max(r, g, b);
+          const mn = Math.min(r, g, b);
+          if (mx <= 65 && mx - mn <= 22) {
+            const n0 = (idx - 1) * 4;
+            const n1 = (idx + 1) * 4;
+            const n2 = (idx - w) * 4;
+            const n3 = (idx + w) * 4;
+            const hasTrans =
+              data[n0 + 3] <= 25 || data[n1 + 3] <= 25 || data[n2 + 3] <= 25 || data[n3 + 3] <= 25;
+            const hasBright =
+              (data[n0 + 3] > 200 && Math.max(data[n0], data[n0 + 1], data[n0 + 2]) >= 120) ||
+              (data[n1 + 3] > 200 && Math.max(data[n1], data[n1 + 1], data[n1 + 2]) >= 120) ||
+              (data[n2 + 3] > 200 && Math.max(data[n2], data[n2 + 1], data[n2 + 2]) >= 120) ||
+              (data[n3 + 3] > 200 && Math.max(data[n3], data[n3 + 1], data[n3 + 2]) >= 120);
+            if (hasTrans && hasBright) {
+              fadeIdx.push(idx);
+              fadeMax.push(mx);
+            }
+          }
+        }
+      }
+      for (let k = 0; k < fadeIdx.length; k++) {
+        const p = fadeIdx[k] * 4;
+        const mx = fadeMax[k];
+        if (mx <= 36) {
+          data[p + 3] = 0;
+        } else {
+          data[p] = 168;
+          data[p + 1] = 168;
+          data[p + 2] = 168;
+          data[p + 3] = Math.min(255, Math.round(((mx - 30) / 135) * 255));
+        }
+      }
+
+      // Edge-preserving flat silver armor denoise to remove JPEG chroma & ringing blotches
+      const srcCopy = new Uint8ClampedArray(data);
+      for (let y = 1; y < h - 1; y++) {
+        for (let x = 1; x < w - 1; x++) {
+          const idx = y * w + x;
+          const p = idx * 4;
+          if (srcCopy[p + 3] !== 255 || redVisited[idx]) continue;
+          const r = srcCopy[p];
+          const g = srcCopy[p + 1];
+          const b = srcCopy[p + 2];
+          const mx = Math.max(r, g, b);
+          const mn = Math.min(r, g, b);
+          if (mn >= 136 && mx - mn <= 16) {
+            const lum = (r + g + b) / 3;
+            let sum = 0;
+            let cnt = 0;
+            for (let dy = -1; dy <= 1; dy++) {
+              for (let dx = -1; dx <= 1; dx++) {
+                const np = ((y + dy) * w + (x + dx)) * 4;
+                if (srcCopy[np + 3] !== 255) continue;
+                const nr = srcCopy[np];
+                const ng = srcCopy[np + 1];
+                const nb = srcCopy[np + 2];
+                const nmx = Math.max(nr, ng, nb);
+                const nmn = Math.min(nr, ng, nb);
+                if (nmn >= 136 && nmx - nmn <= 18) {
+                  const nlum = (nr + ng + nb) / 3;
+                  if (Math.abs(nlum - lum) <= 22) {
+                    sum += nlum;
+                    cnt++;
+                  }
+                }
+              }
+            }
+            const clean = cnt >= 4 ? Math.round(sum / cnt) : Math.round(lum);
+            data[p] = clean;
+            data[p + 1] = clean;
+            data[p + 2] = clean;
+          }
+        }
+      }
+    } else {
+      for (let y = 1; y < h - 1; y++) {
+        for (let x = 1; x < w - 1; x++) {
+          const idx = y * w + x;
+          if (visited[idx]) continue;
+          const p = idx * 4;
+          if (data[p + 3] === 0) continue;
+          const hasClearedNeighbor =
+            visited[idx - 1] || visited[idx + 1] || visited[idx - w] || visited[idx + w];
+          if (hasClearedNeighbor) {
+            const minC = Math.min(data[p], data[p + 1], data[p + 2]);
+            const maxC = Math.max(data[p], data[p + 1], data[p + 2]);
+            if (bgMode === 'white' && minC >= 200 && maxC - minC <= 26) {
+              data[p + 3] = Math.round(data[p + 3] * 0.35);
+            } else if (bgMode === 'black' && maxC <= 30) {
+              data[p + 3] = Math.round(data[p + 3] * 0.35);
+            }
           }
         }
       }
@@ -355,10 +549,11 @@ function processImageToSprite(img: HTMLImageElement, bgMode: 'white' | 'black' |
   let maxX = -1;
   let maxY = -1;
 
+  const trimAlphaCutoff = bgMode === 'black_glow' ? 18 : 12;
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       const a = trimmedData[(y * w + x) * 4 + 3];
-      if (a > 12) {
+      if (a > trimAlphaCutoff) {
         if (x < minX) minX = x;
         if (x > maxX) maxX = x;
         if (y < minY) minY = y;
@@ -402,7 +597,7 @@ function processImageToSprite(img: HTMLImageElement, bgMode: 'white' | 'black' |
     origHeight: h,
     trimX: minX,
     trimY: minY,
-    bounds: detectBounds(trimmed),
+    bounds: detectBounds(trimmed, bgMode === 'black_glow' ? 140 : 20),
   };
 }
 
@@ -410,6 +605,7 @@ const SPRITE_FALLBACKS: Partial<Record<SpriteKey, SpriteKey[]>> = {
   injured_titan: ['titan_battle', 'titan'],
   titan_battle: ['titan'],
   injured_tvman: ['tvman'],
+  injured_speakerman: ['speakerman'],
   gman4_old: ['gman4'],
   astroufo_broken: ['astroufo'],
 };
@@ -465,7 +661,13 @@ function startSpriteAttempt(id: SpriteKey, attempt: number) {
       try {
         const isJpg =
           baseUrl.toLowerCase().endsWith('.jpg') || baseUrl.toLowerCase().endsWith('.jpeg');
-        const bgMode = BLACK_BG_KEYS.has(id) ? 'black' : isJpg ? 'white' : 'none';
+        const bgMode = BLACK_GLOW_KEYS.has(id)
+          ? 'black_glow'
+          : BLACK_BG_KEYS.has(id)
+            ? 'black'
+            : isJpg
+              ? 'white'
+              : 'none';
         cache.set(id, processImageToSprite(img, bgMode));
         failedAt.delete(id);
         hadFailed.delete(id);

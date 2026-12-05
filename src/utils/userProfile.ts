@@ -23,6 +23,11 @@ export interface CloudPlayerProfile {
   titanDamage: number;
   juggernautKilledByTitan: boolean;
   titanAchievementUnlocked: boolean;
+  speakermanDamage?: number;
+  scientistKilledByTitan?: number;
+  scientistKilledByTvman?: number;
+  gman4KilledAny?: number;
+  speakermanAchievementUnlocked?: boolean;
   playtimeSeconds?: number;
   claimedGrantIds?: string[];
   updatedAt: number;
@@ -41,6 +46,7 @@ const VALID_CHARACTER_IDS = new Set([
   'injured_tvman',
   'clockman',
   'injured_titan',
+  'injured_speakerman',
 ]);
 
 const API_BASE = (
@@ -510,6 +516,144 @@ export function unlockInjuredTitanAchievement(userId: string): void {
   } catch {}
 }
 
+export function getSpeakermanDamageStorageKey(userId: string): string {
+  return `titan_speakerman_damage_${userId}`;
+}
+
+export function getScientistKilledTitanStorageKey(userId: string): string {
+  return `titan_scientist_killed_titan_${userId}`;
+}
+
+export function getScientistKilledTvmanStorageKey(userId: string): string {
+  return `titan_scientist_killed_tvman_${userId}`;
+}
+
+export function getGman4KilledAnyStorageKey(userId: string): string {
+  return `titan_gman4_killed_any_${userId}`;
+}
+
+export function getInjuredSpeakermanAchievementStorageKey(userId: string): string {
+  return `titan_achievement_injured_speakerman_${userId}`;
+}
+
+export function loadSpeakermanDamage(userId: string): number {
+  if (typeof window === 'undefined') return 0;
+  try {
+    const raw = localStorage.getItem(getSpeakermanDamageStorageKey(userId));
+    if (raw) {
+      const parsed = parseInt(raw, 10);
+      if (!isNaN(parsed)) return parsed;
+    }
+  } catch {}
+  return 0;
+}
+
+export function addSpeakermanDamage(userId: string, amount: number): number {
+  if (typeof window === 'undefined') return 0;
+  try {
+    const current = loadSpeakermanDamage(userId);
+    const next = current + Math.max(0, amount);
+    localStorage.setItem(getSpeakermanDamageStorageKey(userId), String(next));
+    return next;
+  } catch {
+    return 0;
+  }
+}
+
+export function loadScientistKilledByTitan(userId: string): number {
+  if (typeof window === 'undefined') return 0;
+  try {
+    const raw = localStorage.getItem(getScientistKilledTitanStorageKey(userId));
+    if (raw) {
+      const parsed = parseInt(raw, 10);
+      if (!isNaN(parsed)) return parsed;
+    }
+  } catch {}
+  return 0;
+}
+
+export function addScientistKilledByTitan(userId: string, count: number = 1): number {
+  if (typeof window === 'undefined') return 0;
+  try {
+    const cur = loadScientistKilledByTitan(userId);
+    const next = cur + count;
+    localStorage.setItem(getScientistKilledTitanStorageKey(userId), String(next));
+    return next;
+  } catch {
+    return 0;
+  }
+}
+
+export function loadScientistKilledByTvman(userId: string): number {
+  if (typeof window === 'undefined') return 0;
+  try {
+    const raw = localStorage.getItem(getScientistKilledTvmanStorageKey(userId));
+    if (raw) {
+      const parsed = parseInt(raw, 10);
+      if (!isNaN(parsed)) return parsed;
+    }
+  } catch {}
+  return 0;
+}
+
+export function addScientistKilledByTvman(userId: string, count: number = 1): number {
+  if (typeof window === 'undefined') return 0;
+  try {
+    const cur = loadScientistKilledByTvman(userId);
+    const next = cur + count;
+    localStorage.setItem(getScientistKilledTvmanStorageKey(userId), String(next));
+    return next;
+  } catch {
+    return 0;
+  }
+}
+
+export function loadGman4KilledAny(userId: string): number {
+  if (typeof window === 'undefined') return 0;
+  try {
+    const raw = localStorage.getItem(getGman4KilledAnyStorageKey(userId));
+    if (raw) {
+      const parsed = parseInt(raw, 10);
+      if (!isNaN(parsed)) return parsed;
+    }
+  } catch {}
+  return 0;
+}
+
+export function addGman4KilledAny(userId: string, count: number = 1): number {
+  if (typeof window === 'undefined') return 0;
+  try {
+    const cur = loadGman4KilledAny(userId);
+    const next = cur + count;
+    localStorage.setItem(getGman4KilledAnyStorageKey(userId), String(next));
+    return next;
+  } catch {
+    return 0;
+  }
+}
+
+export function isInjuredSpeakermanAchievementUnlocked(userId: string): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    if (localStorage.getItem(getInjuredSpeakermanAchievementStorageKey(userId)) === 'true') return true;
+    return (
+      loadScientistKilledByTitan(userId) >= 2 &&
+      loadScientistKilledByTvman(userId) >= 5 &&
+      loadGman4KilledAny(userId) >= 5 &&
+      loadSpeakermanDamage(userId) >= 10000
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function unlockInjuredSpeakermanAchievement(userId: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(getInjuredSpeakermanAchievementStorageKey(userId), 'true');
+  } catch {}
+}
+
 export function getPlaytimeStorageKey(userId: string): string {
   return `titan_playtime_seconds_${userId}`;
 }
@@ -572,6 +716,11 @@ export function buildLocalProfileSnapshot(userId: string): CloudPlayerProfile {
     titanDamage: loadTitanDamage(userId),
     juggernautKilledByTitan: isDetainerKilledByTitan(userId),
     titanAchievementUnlocked: isInjuredTitanAchievementUnlocked(userId),
+    speakermanDamage: loadSpeakermanDamage(userId),
+    scientistKilledByTitan: loadScientistKilledByTitan(userId),
+    scientistKilledByTvman: loadScientistKilledByTvman(userId),
+    gman4KilledAny: loadGman4KilledAny(userId),
+    speakermanAchievementUnlocked: isInjuredSpeakermanAchievementUnlocked(userId),
     playtimeSeconds,
     claimedGrantIds: loadClaimedGrantIds(userId),
     updatedAt: loadLocalUpdatedAt(userId) || Date.now(),
@@ -612,6 +761,33 @@ export function applyProfileLocally(userId: string, profile: CloudPlayerProfile)
   if (profile.titanAchievementUnlocked) {
     unlockInjuredTitanAchievement(userId);
   }
+  if (typeof profile.speakermanDamage === 'number') {
+    try {
+      const next = Math.max(loadSpeakermanDamage(userId), Math.round(profile.speakermanDamage));
+      localStorage.setItem(getSpeakermanDamageStorageKey(userId), String(next));
+    } catch {}
+  }
+  if (typeof profile.scientistKilledByTitan === 'number') {
+    try {
+      const next = Math.max(loadScientistKilledByTitan(userId), Math.floor(profile.scientistKilledByTitan));
+      localStorage.setItem(getScientistKilledTitanStorageKey(userId), String(next));
+    } catch {}
+  }
+  if (typeof profile.scientistKilledByTvman === 'number') {
+    try {
+      const next = Math.max(loadScientistKilledByTvman(userId), Math.floor(profile.scientistKilledByTvman));
+      localStorage.setItem(getScientistKilledTvmanStorageKey(userId), String(next));
+    } catch {}
+  }
+  if (typeof profile.gman4KilledAny === 'number') {
+    try {
+      const next = Math.max(loadGman4KilledAny(userId), Math.floor(profile.gman4KilledAny));
+      localStorage.setItem(getGman4KilledAnyStorageKey(userId), String(next));
+    } catch {}
+  }
+  if (profile.speakermanAchievementUnlocked) {
+    unlockInjuredSpeakermanAchievement(userId);
+  }
   if (profile.updatedAt) {
     saveLocalUpdatedAt(userId, profile.updatedAt);
   }
@@ -648,6 +824,19 @@ function sanitizeIncomingProfile(raw: any): CloudPlayerProfile | null {
       : 0,
     juggernautKilledByTitan: Boolean(raw.juggernautKilledByTitan),
     titanAchievementUnlocked: Boolean(raw.titanAchievementUnlocked),
+    speakermanDamage: typeof raw.speakermanDamage === 'number' && isFinite(raw.speakermanDamage) && raw.speakermanDamage >= 0
+      ? Math.min(1_000_000_000, Math.floor(raw.speakermanDamage))
+      : 0,
+    scientistKilledByTitan: typeof raw.scientistKilledByTitan === 'number' && isFinite(raw.scientistKilledByTitan) && raw.scientistKilledByTitan >= 0
+      ? Math.min(1_000_000, Math.floor(raw.scientistKilledByTitan))
+      : 0,
+    scientistKilledByTvman: typeof raw.scientistKilledByTvman === 'number' && isFinite(raw.scientistKilledByTvman) && raw.scientistKilledByTvman >= 0
+      ? Math.min(1_000_000, Math.floor(raw.scientistKilledByTvman))
+      : 0,
+    gman4KilledAny: typeof raw.gman4KilledAny === 'number' && isFinite(raw.gman4KilledAny) && raw.gman4KilledAny >= 0
+      ? Math.min(1_000_000, Math.floor(raw.gman4KilledAny))
+      : 0,
+    speakermanAchievementUnlocked: Boolean(raw.speakermanAchievementUnlocked),
     playtimeSeconds,
     claimedGrantIds: sanitizeGrantIds(raw.claimedGrantIds, 100),
     updatedAt: typeof raw.updatedAt === 'number' && isFinite(raw.updatedAt) ? raw.updatedAt : 0,
@@ -663,10 +852,15 @@ export function isMeaningfulProfile(profile: CloudPlayerProfile): boolean {
     extraUnits > 0 ||
     profile.tvmanDamage > 0 ||
     profile.titanDamage > 0 ||
+    (profile.speakermanDamage || 0) > 0 ||
+    (profile.scientistKilledByTitan || 0) > 0 ||
+    (profile.scientistKilledByTvman || 0) > 0 ||
+    (profile.gman4KilledAny || 0) > 0 ||
     profile.juggernautKilledByTvman ||
     profile.tvmanAchievementUnlocked ||
     profile.juggernautKilledByTitan ||
     profile.titanAchievementUnlocked ||
+    Boolean(profile.speakermanAchievementUnlocked) ||
     (profile.playtimeSeconds || 0) >= 60 ||
     (profile.claimedGrantIds?.length || 0) > 0 ||
     Boolean(profile.customNickname && profile.customNickname.trim())
@@ -698,6 +892,11 @@ export function getProfileFingerprint(
     Math.floor(Math.max(0, profile.titanDamage || 0)),
     profile.juggernautKilledByTitan ? 1 : 0,
     profile.titanAchievementUnlocked ? 1 : 0,
+    Math.floor(Math.max(0, profile.speakermanDamage || 0)),
+    Math.floor(Math.max(0, profile.scientistKilledByTitan || 0)),
+    Math.floor(Math.max(0, profile.scientistKilledByTvman || 0)),
+    Math.floor(Math.max(0, profile.gman4KilledAny || 0)),
+    profile.speakermanAchievementUnlocked ? 1 : 0,
     pt,
     grants,
   ].join('|');
@@ -739,6 +938,11 @@ export async function saveProfileToTelegramCloud(profile: CloudPlayerProfile): P
       titanDamage: Math.max(0, Math.floor(profile.titanDamage)),
       juggernautKilledByTitan: Boolean(profile.juggernautKilledByTitan),
       titanAchievementUnlocked: Boolean(profile.titanAchievementUnlocked),
+      speakermanDamage: Math.max(0, Math.floor(profile.speakermanDamage || 0)),
+      scientistKilledByTitan: Math.max(0, Math.floor(profile.scientistKilledByTitan || 0)),
+      scientistKilledByTvman: Math.max(0, Math.floor(profile.scientistKilledByTvman || 0)),
+      gman4KilledAny: Math.max(0, Math.floor(profile.gman4KilledAny || 0)),
+      speakermanAchievementUnlocked: Boolean(profile.speakermanAchievementUnlocked),
       playtimeSeconds: Math.max(0, Math.floor(profile.playtimeSeconds || 0)),
       ...(compactGrants.length > 0 ? { claimedGrantIds: compactGrants } : {}),
       updatedAt: profile.updatedAt || Date.now(),
@@ -815,6 +1019,11 @@ export async function saveAllCloudsNow(
           titanDamage: stamped.titanDamage,
           juggernautKilledByTitan: stamped.juggernautKilledByTitan,
           titanAchievementUnlocked: stamped.titanAchievementUnlocked,
+          speakermanDamage: stamped.speakermanDamage || 0,
+          scientistKilledByTitan: stamped.scientistKilledByTitan || 0,
+          scientistKilledByTvman: stamped.scientistKilledByTvman || 0,
+          gman4KilledAny: stamped.gman4KilledAny || 0,
+          speakermanAchievementUnlocked: Boolean(stamped.speakermanAchievementUnlocked),
           playtimeSeconds: stamped.playtimeSeconds || 0,
           claimedGrantIds: stamped.claimedGrantIds || [],
         })
@@ -920,6 +1129,17 @@ function mergeProfiles(
     sources.some((s) => s.titanAchievementUnlocked) ||
     (titanDamage >= 6500 && juggernautKilledByTitan);
 
+  const speakermanDamage = Math.max(...sources.map((s) => s.speakermanDamage || 0), 0);
+  const scientistKilledByTitan = Math.max(...sources.map((s) => s.scientistKilledByTitan || 0), 0);
+  const scientistKilledByTvman = Math.max(...sources.map((s) => s.scientistKilledByTvman || 0), 0);
+  const gman4KilledAny = Math.max(...sources.map((s) => s.gman4KilledAny || 0), 0);
+  const speakermanAchievementUnlocked =
+    sources.some((s) => s.speakermanAchievementUnlocked) ||
+    (scientistKilledByTitan >= 2 &&
+      scientistKilledByTvman >= 5 &&
+      gman4KilledAny >= 5 &&
+      speakermanDamage >= 10000);
+
   // Choose coins from the freshest source if timestamps exist, otherwise max
   let coins = 0;
   const stamped = sources.filter((s) => s.updatedAt > 0);
@@ -963,6 +1183,11 @@ function mergeProfiles(
     titanDamage,
     juggernautKilledByTitan,
     titanAchievementUnlocked,
+    speakermanDamage,
+    scientistKilledByTitan,
+    scientistKilledByTvman,
+    gman4KilledAny,
+    speakermanAchievementUnlocked,
     playtimeSeconds,
     claimedGrantIds,
     updatedAt,
@@ -1206,6 +1431,11 @@ export async function syncFullProfile(
         titanDamage: firestoreRes.profile.titanDamage,
         juggernautKilledByTitan: firestoreRes.profile.juggernautKilledByTitan,
         titanAchievementUnlocked: firestoreRes.profile.titanAchievementUnlocked,
+        speakermanDamage: firestoreRes.profile.speakermanDamage,
+        scientistKilledByTitan: firestoreRes.profile.scientistKilledByTitan,
+        scientistKilledByTvman: firestoreRes.profile.scientistKilledByTvman,
+        gman4KilledAny: firestoreRes.profile.gman4KilledAny,
+        speakermanAchievementUnlocked: firestoreRes.profile.speakermanAchievementUnlocked,
         playtimeSeconds: firestoreRes.profile.playtimeSeconds,
         claimedGrantIds: firestoreRes.profile.claimedGrantIds,
         updatedAt: firestoreRes.profile.updatedAt,
@@ -1337,10 +1567,15 @@ export async function syncFullProfile(
           (merged.claimedGrantIds?.length || 0) > (tgCloud.claimedGrantIds?.length || 0) ||
           tgCloud.tvmanDamage < merged.tvmanDamage ||
           (tgCloud.titanDamage || 0) < merged.titanDamage ||
+          (tgCloud.speakermanDamage || 0) < (merged.speakermanDamage || 0) ||
+          (tgCloud.scientistKilledByTitan || 0) < (merged.scientistKilledByTitan || 0) ||
+          (tgCloud.scientistKilledByTvman || 0) < (merged.scientistKilledByTvman || 0) ||
+          (tgCloud.gman4KilledAny || 0) < (merged.gman4KilledAny || 0) ||
           Boolean(tgCloud.juggernautKilledByTitan) !== merged.juggernautKilledByTitan ||
           (tgCloud.playtimeSeconds || 0) < (merged.playtimeSeconds || 0) ||
           tgCloud.tvmanAchievementUnlocked !== merged.tvmanAchievementUnlocked ||
-          Boolean(tgCloud.titanAchievementUnlocked) !== merged.titanAchievementUnlocked)));
+          Boolean(tgCloud.titanAchievementUnlocked) !== merged.titanAchievementUnlocked ||
+          Boolean(tgCloud.speakermanAchievementUnlocked) !== Boolean(merged.speakermanAchievementUnlocked))));
 
   if (needTgPush) {
     saveProfileToTelegramCloud(merged).catch(() => {});
@@ -1355,10 +1590,15 @@ export async function syncFullProfile(
       (merged.claimedGrantIds?.length || 0) > (serverProfile.claimedGrantIds?.length || 0) ||
       serverProfile.tvmanDamage < merged.tvmanDamage ||
       (serverProfile.titanDamage || 0) < merged.titanDamage ||
+      (serverProfile.speakermanDamage || 0) < (merged.speakermanDamage || 0) ||
+      (serverProfile.scientistKilledByTitan || 0) < (merged.scientistKilledByTitan || 0) ||
+      (serverProfile.scientistKilledByTvman || 0) < (merged.scientistKilledByTvman || 0) ||
+      (serverProfile.gman4KilledAny || 0) < (merged.gman4KilledAny || 0) ||
       Boolean(serverProfile.juggernautKilledByTitan) !== merged.juggernautKilledByTitan ||
       (serverProfile.playtimeSeconds || 0) < (merged.playtimeSeconds || 0) ||
       serverProfile.tvmanAchievementUnlocked !== merged.tvmanAchievementUnlocked ||
-      Boolean(serverProfile.titanAchievementUnlocked) !== merged.titanAchievementUnlocked);
+      Boolean(serverProfile.titanAchievementUnlocked) !== merged.titanAchievementUnlocked ||
+      Boolean(serverProfile.speakermanAchievementUnlocked) !== Boolean(merged.speakermanAchievementUnlocked));
 
   if (needServerPush) {
     fetch(apiUrl(`/api/profile/${encodeURIComponent(userId)}`), {
@@ -1391,6 +1631,11 @@ export async function syncFullProfile(
       titanDamage: merged.titanDamage,
       juggernautKilledByTitan: merged.juggernautKilledByTitan,
       titanAchievementUnlocked: merged.titanAchievementUnlocked,
+      speakermanDamage: merged.speakermanDamage || 0,
+      scientistKilledByTitan: merged.scientistKilledByTitan || 0,
+      scientistKilledByTvman: merged.scientistKilledByTvman || 0,
+      gman4KilledAny: merged.gman4KilledAny || 0,
+      speakermanAchievementUnlocked: Boolean(merged.speakermanAchievementUnlocked),
       playtimeSeconds: merged.playtimeSeconds || 0,
       claimedGrantIds: merged.claimedGrantIds || [],
     });
@@ -1421,6 +1666,11 @@ export function exportProgressCode(userId: string): string {
     td: snapshot.titanDamage,
     jd: snapshot.juggernautKilledByTitan ? 1 : 0,
     ta: snapshot.titanAchievementUnlocked ? 1 : 0,
+    sd: snapshot.speakermanDamage || 0,
+    st: snapshot.scientistKilledByTitan || 0,
+    sv: snapshot.scientistKilledByTvman || 0,
+    g4: snapshot.gman4KilledAny || 0,
+    sa: snapshot.speakermanAchievementUnlocked ? 1 : 0,
     p: snapshot.playtimeSeconds || 0,
   };
   const json = JSON.stringify(payload);
@@ -1472,6 +1722,11 @@ export function parseProgressCode(rawCode: string): CloudPlayerProfile | null {
       titanDamage: typeof data.td === 'number' && data.td >= 0 ? Math.floor(data.td) : 0,
       juggernautKilledByTitan: Boolean(data.jd),
       titanAchievementUnlocked: Boolean(data.ta),
+      speakermanDamage: typeof data.sd === 'number' && data.sd >= 0 ? Math.floor(data.sd) : 0,
+      scientistKilledByTitan: typeof data.st === 'number' && data.st >= 0 ? Math.floor(data.st) : 0,
+      scientistKilledByTvman: typeof data.sv === 'number' && data.sv >= 0 ? Math.floor(data.sv) : 0,
+      gman4KilledAny: typeof data.g4 === 'number' && data.g4 >= 0 ? Math.floor(data.g4) : 0,
+      speakermanAchievementUnlocked: Boolean(data.sa),
       playtimeSeconds,
       updatedAt: Date.now(),
     };
