@@ -97,6 +97,8 @@ interface Projectile {
   eyeKnifeChecked?: boolean;
   reflectDamage?: number;
   visualOnly?: boolean;
+  spawnAcidPool?: boolean;
+  applyAcidDot?: boolean;
 }
 
 interface CoopRemotePlayer {
@@ -150,6 +152,9 @@ interface CoopRemotePlayer {
   speakerKnifeMissing: boolean;
   injuredAbsorbActive: boolean;
   injuredHeldOrb: { color: string; coreColor: string } | null;
+  mafiaAcidSprayActive: boolean;
+  mafiaLasersActive: boolean;
+  mafiaSpinActive: boolean;
 }
 
 interface ClockShuriken {
@@ -214,6 +219,7 @@ interface AcidPool {
   radius: number;
   life: number;
   tickTimer: number;
+  fromPlayer?: boolean;
 }
 
 interface Shockwave {
@@ -463,6 +469,23 @@ export class ArenaEngine {
   private pSpeakerKnifeTargetKey: TargetKey | null = null;
   private pSpeakerKnifeTimer = 0;
   private pSpeakerKnifeTick = 0;
+  // Semi-Titan Mafia state
+  private pMafiaAcidSprayActive = false;
+  private pMafiaAcidSprayTick = 0;
+  private pMafiaAcidSpraySfxTimer = 0;
+  private pMafiaLasersActive = false;
+  private pMafiaLasersSfxTimer = 0;
+  private pMafiaSpinTimer = 0;
+  private pMafiaSpinTick = 0;
+  private pMafiaSpinVolleyAngle = 0;
+  private pMafiaSpamPairsLeft = 0;
+  private pMafiaSpamTimer = 0;
+  private pMafiaSpamAngle = 0;
+  // Acid DoT passive (green orbs: 1/sec per stack for 3s, max 10 stacks = 10/sec)
+  private acidDotStacks = new Map<TargetKey, number[]>();
+  private acidDotAccum = new Map<TargetKey, number>();
+  private acidDotTextTimer = new Map<TargetKey, number>();
+
   // Injured Overloaded Upgrade Titan Speaker Man state
   private pInjuredSpeakerEyeKnifeMain = false;
   private pInjuredSpeakerEyeKnifeAlly = false;
@@ -598,6 +621,9 @@ export class ArenaEngine {
   private oppSpeakerKnifeMissing = false;
   private oppInjuredAbsorbActive = false;
   private oppInjuredHeldOrb: { color: string; coreColor: string } | null = null;
+  private oppMafiaAcidSprayActive = false;
+  private oppMafiaLasersActive = false;
+  private oppMafiaSpinActive = false;
   private oppLastDealtHitTime = 0;
 
   // Boss state
@@ -1057,6 +1083,20 @@ export class ArenaEngine {
     this.pSpeakerKnifeTargetKey = null;
     this.pSpeakerKnifeTimer = 0;
     this.pSpeakerKnifeTick = 0;
+    this.pMafiaAcidSprayActive = false;
+    this.pMafiaAcidSprayTick = 0;
+    this.pMafiaAcidSpraySfxTimer = 0;
+    this.pMafiaLasersActive = false;
+    this.pMafiaLasersSfxTimer = 0;
+    this.pMafiaSpinTimer = 0;
+    this.pMafiaSpinTick = 0;
+    this.pMafiaSpinVolleyAngle = 0;
+    this.pMafiaSpamPairsLeft = 0;
+    this.pMafiaSpamTimer = 0;
+    this.pMafiaSpamAngle = 0;
+    this.acidDotStacks.clear();
+    this.acidDotAccum.clear();
+    this.acidDotTextTimer.clear();
     this.pInjuredSpeakerEyeKnifeMain = false;
     this.pInjuredSpeakerEyeKnifeAlly = false;
     this.pInjuredSpeakerEyeKnifeTick = 0;
@@ -1668,6 +1708,15 @@ export class ArenaEngine {
     this.pSpeakerSoundBlastTimer = 0;
     this.pSpeakerKnifeTimer = 0;
     this.pSpeakerKnifeTargetKey = null;
+    this.pMafiaAcidSprayActive = false;
+    this.pMafiaAcidSprayTick = 0;
+    this.pMafiaAcidSpraySfxTimer = 0;
+    this.pMafiaLasersActive = false;
+    this.pMafiaLasersSfxTimer = 0;
+    this.pMafiaSpinTimer = 0;
+    this.pMafiaSpinTick = 0;
+    this.pMafiaSpamPairsLeft = 0;
+    this.pMafiaSpamTimer = 0;
     this.pInjuredSpeakerEyeKnifeMain = false;
     this.pInjuredSpeakerEyeKnifeAlly = false;
     this.pInjuredSpeakerStabLeapTimer = 0;
@@ -2009,6 +2058,9 @@ export class ArenaEngine {
     this.oppSpeakerKnifeMissing = false;
     this.oppInjuredAbsorbActive = false;
     this.oppInjuredHeldOrb = null;
+    this.oppMafiaAcidSprayActive = false;
+    this.oppMafiaLasersActive = false;
+    this.oppMafiaSpinActive = false;
 
     this.camX = (this.px + this.ex) / 2;
     this.camY = (this.py + this.ey) / 2;
@@ -2085,6 +2137,9 @@ export class ArenaEngine {
           ? { color: state.injuredHeldOrb.color, coreColor: state.injuredHeldOrb.coreColor || '#ffffff' }
           : null;
     }
+    if (typeof state.mafiaAcidSprayActive === 'boolean') this.oppMafiaAcidSprayActive = state.mafiaAcidSprayActive;
+    if (typeof state.mafiaLasersActive === 'boolean') this.oppMafiaLasersActive = state.mafiaLasersActive;
+    if (typeof state.mafiaSpinActive === 'boolean') this.oppMafiaSpinActive = state.mafiaSpinActive;
   }
 
   public applyRemoteEvent(event: any) {
@@ -2330,6 +2385,9 @@ export class ArenaEngine {
           speakerKnifeMissing: false,
           injuredAbsorbActive: false,
           injuredHeldOrb: null,
+          mafiaAcidSprayActive: false,
+          mafiaLasersActive: false,
+          mafiaSpinActive: false,
         });
       }
     });
@@ -2426,6 +2484,9 @@ export class ArenaEngine {
           ? { color: state.injuredHeldOrb.color, coreColor: state.injuredHeldOrb.coreColor || '#ffffff' }
           : null;
     }
+    if (typeof state.mafiaAcidSprayActive === 'boolean') peer.mafiaAcidSprayActive = state.mafiaAcidSprayActive;
+    if (typeof state.mafiaLasersActive === 'boolean') peer.mafiaLasersActive = state.mafiaLasersActive;
+    if (typeof state.mafiaSpinActive === 'boolean') peer.mafiaSpinActive = state.mafiaSpinActive;
   }
 
   public applyCoopBossSync(state: any) {
@@ -2842,6 +2903,13 @@ export class ArenaEngine {
     this.coopDowned = true;
     this.pHp = 0;
     this.pShield = 0;
+    this.pMafiaAcidSprayActive = false;
+    this.pMafiaLasersActive = false;
+    this.pMafiaSpinTimer = 0;
+    this.pMafiaSpamPairsLeft = 0;
+    for (let i = this.beams.length - 1; i >= 0; i--) {
+      if (this.beams[i].tag === 'mafia_claw_lasers') this.beams.splice(i, 1);
+    }
     this.clearInputs();
     this.sfx.defeat();
     this.spawnBurst(this.px, this.py, '#ef4444', 26);
@@ -3026,6 +3094,7 @@ export class ArenaEngine {
       });
     }
     for (const pool of this.acidPools) {
+      if (pool.fromPlayer) continue;
       if (this.coopSyncedHazards.has(pool)) continue;
       this.coopSyncedHazards.add(pool);
       this.onCoopEvent?.({
@@ -3135,6 +3204,9 @@ export class ArenaEngine {
       speakerKnifeMissing: peer.speakerKnifeMissing,
       injuredAbsorbActive: peer.injuredAbsorbActive,
       injuredHeldOrb: peer.injuredHeldOrb,
+      mafiaAcidSprayActive: peer.character === 'mafia' && peer.mafiaAcidSprayActive,
+      mafiaLasersActive: peer.character === 'mafia' && peer.mafiaLasersActive,
+      mafiaSpinActive: peer.character === 'mafia' && peer.mafiaSpinActive,
     };
   }
 
@@ -3216,6 +3288,9 @@ export class ArenaEngine {
       speakerKnifeMissing: (this.pvpOpponentCharId === 'speakerman' || this.pvpOpponentCharId === 'injured_speakerman') && this.oppSpeakerKnifeMissing,
       injuredAbsorbActive: this.pvpOpponentCharId === 'injured_tvman' && this.oppInjuredAbsorbActive,
       injuredHeldOrb: this.pvpOpponentCharId === 'injured_tvman' ? this.oppInjuredHeldOrb : null,
+      mafiaAcidSprayActive: this.pvpOpponentCharId === 'mafia' && this.oppMafiaAcidSprayActive,
+      mafiaLasersActive: this.pvpOpponentCharId === 'mafia' && this.oppMafiaLasersActive,
+      mafiaSpinActive: this.pvpOpponentCharId === 'mafia' && this.oppMafiaSpinActive,
     };
   }
 
@@ -3317,6 +3392,29 @@ export class ArenaEngine {
         return;
       }
       if (slot === 6 && this.pInjuredSpeakerRushTimer > 0) return;
+    }
+
+    if (this.charId === 'mafia') {
+      if (slot === 1 && this.pMafiaAcidSprayActive) {
+        this.pMafiaAcidSprayActive = false;
+        this.pMafiaAcidSpraySfxTimer = 0;
+        this.spawnFloatingText(this.px, this.py - 56, '🧪 СПРЕЙ ВЫКЛ', '#a3e635');
+        this.emitHud();
+        return;
+      }
+      if (slot === 4 && this.pMafiaLasersActive) {
+        this.pMafiaLasersActive = false;
+        this.pMafiaLasersSfxTimer = 0;
+        for (let i = this.beams.length - 1; i >= 0; i--) {
+          if (this.beams[i].tag === 'mafia_claw_lasers') {
+            this.beams.splice(i, 1);
+          }
+        }
+        this.spawnFloatingText(this.px, this.py - 56, '⚡ ЛАЗЕРЫ ВЫКЛ', '#facc15');
+        this.emitHud();
+        return;
+      }
+      if (slot === 5 && this.pMafiaSpinTimer > 0) return;
     }
 
     if (this.charId === 'injured_titan') {
@@ -3516,7 +3614,8 @@ export class ArenaEngine {
       !(this.charId === 'speakerman' && slot === 2) &&
       !(this.charId === 'injured_speakerman' && slot === 2) &&
       !(this.charId === 'injured_tvman' && slot === 2) &&
-      !(this.charId === 'injured_titan' && (slot === 1 || slot === 4))
+      !(this.charId === 'injured_titan' && (slot === 1 || slot === 4)) &&
+      !(this.charId === 'mafia' && (slot === 1 || slot === 4))
     ) {
       activeCooldowns[slot] = skill.cooldown;
     }
@@ -4994,7 +5093,7 @@ export class ArenaEngine {
         });
         this.spawnFloatingText(this.px, this.py - 58, '⏱️ САМОХИЛ (+10/0.1с)', '#fde047', true);
       }
-    } else {
+    } else if (this.charId === 'titan') {
       // Upgrade Titan Camera Man (Normal Mode vs Battle Mode)
       if (!this.pTitanBattleMode) {
         if (slot === 0) {
@@ -5188,9 +5287,153 @@ export class ArenaEngine {
           this.spawnFloatingText(this.px, this.py - 60, '🔄 ОБЫЧНЫЙ РЕЖИМ', '#38bdf8', true);
         }
       }
+    } else if (this.charId === 'mafia') {
+      const hands = getHeroHandWorldPositions(
+        this.charId,
+        this.px,
+        this.py,
+        this.pRadius * this.pScaleMultiplier,
+        this.getPlayerSpriteOpts()
+      );
+      if (slot === 0) {
+        // Удар - 30 урона [кд 1.5с]
+        this.sfx.punch();
+        this.pAttackKind = 'mafia_punch';
+        this.pSwing = 1;
+        this.spawnMeleeSlash(aimAngle, 148, '#a3e635', 30, 320, false);
+      } else if (slot === 1) {
+        // Кислотные брызги - спрей из пушек 70/с (вкл/выкл в любой момент)
+        this.pMafiaAcidSprayActive = true;
+        this.pMafiaAcidSprayTick = 0;
+        this.pMafiaAcidSpraySfxTimer = 0.05;
+        this.pAttackKind = 'mafia_acid_shot';
+        this.pCastAnim = 0.8;
+        this.sfx.orb();
+        this.spawnFloatingText(this.px, this.py - 58, '🧪 СПРЕЙ ВКЛ (70/с)', '#a3e635', true);
+      } else if (slot === 2) {
+        // Кислотный выстрел - 2 зелёных орба из пистолетов (45 урона каждый + зелёная лужа + яд) [кд 2.3с]
+        this.sfx.orb();
+        this.pAttackKind = 'mafia_acid_shot';
+        this.pCastAnim = 1;
+        this.fireMafiaAcidOrbPair(hands, aimAngle, nearest);
+      } else if (slot === 3) {
+        // Кислотный спам - 3 орба на каждый бластер (6 в сумме, 45 урона + лужа + яд каждый) [кд 7с]
+        this.sfx.orb();
+        this.pAttackKind = 'mafia_acid_spam';
+        this.pCastAnim = 1;
+        this.pMafiaSpamAngle = aimAngle;
+        this.fireMafiaAcidOrbPair(hands, aimAngle, nearest);
+        this.pMafiaSpamPairsLeft = 2;
+        this.pMafiaSpamTimer = 0.12;
+        this.spawnFloatingText(this.px, this.py - 58, '☣️ КИСЛОТНЫЙ СПАМ ×6!', '#84cc16', true);
+      } else if (slot === 4) {
+        // Лазеры - жёлтые лазеры из клешней 7/0.1с (3.5 × 2) (вкл/выкл в любой момент)
+        this.pMafiaLasersActive = true;
+        this.pMafiaLasersSfxTimer = 0.85;
+        this.pAttackKind = 'lasers';
+        this.pCastAnim = 1;
+        this.sfx.laser(0.95);
+        for (const podIdx of [0, 1] as const) {
+          this.spawnSustainedBeam({
+            fromPlayer: true,
+            emitterIndex: podIdx,
+            getOrigin: () =>
+              getHeroLaserWorldOrigins(
+                this.charId,
+                this.px,
+                this.py,
+                this.pRadius * this.pScaleMultiplier,
+                this.getPlayerSpriteOpts()
+              )[podIdx] ?? this.getPlayerCorePos(),
+            angle: aimAngle,
+            length: 1120,
+            width: 14,
+            color: podIdx === 0 ? '#facc15' : '#fde047',
+            followOwnerAim: true,
+            trackRate: 0,
+            duration: 1.0,
+            ticks: 10,
+            damagePerTick: 3.5,
+            knockbackPerTick: 3,
+            infinite: true,
+            tag: 'mafia_claw_lasers',
+          });
+        }
+        this.spawnFloatingText(this.px, this.py - 58, '⚡ ЛАЗЕРЫ ВКЛ (7/0.1с)', '#facc15', true);
+      } else if (slot === 5) {
+        // Спин - точно как у Upgrade Titan Speaker Man, но с зелёными кислотными орбами [кд 35с]
+        this.sfx.utsmJetpack();
+        this.pMafiaSpinTimer = 2.8;
+        this.pMafiaSpinTick = 0;
+        this.pMafiaSpinVolleyAngle = aimAngle;
+        this.pAttackKind = 'mafia_spin';
+        this.pCastAnim = 1;
+        this.shockwaves.push({
+          x: this.px,
+          y: this.py,
+          radius: 22,
+          maxRadius: 190,
+          color: '#84cc16',
+          life: 0.35,
+          maxLife: 0.35,
+        });
+        this.spawnFloatingText(this.px, this.py - 64, '🌀 КИСЛОТНЫЙ СПИН!', '#a3e635', true);
+      }
     }
 
     this.emitHud();
+  }
+
+  private fireMafiaAcidOrbPair(
+    hands: [{ x: number; y: number }, { x: number; y: number }],
+    aimAngle: number,
+    nearest: { x: number; y: number }
+  ) {
+    for (let h = 0; h < 2; h++) {
+      const muzzle = hands[h];
+      const baseAng =
+        this.autoAim && nearest
+          ? Math.atan2(nearest.y - muzzle.y, nearest.x - muzzle.x)
+          : aimAngle;
+      const spread = (h === 0 ? -1 : 1) * 0.045;
+      const shotAng = baseAng + spread;
+      this.pushPlayerProjectile({
+        fromPlayer: true,
+        x: muzzle.x + Math.cos(shotAng) * 14,
+        y: muzzle.y + Math.sin(shotAng) * 14,
+        vx: Math.cos(shotAng) * 760,
+        vy: Math.sin(shotAng) * 760,
+        radius: 14,
+        damage: 45,
+        knockback: 145,
+        color: '#84cc16',
+        coreColor: '#ecfccb',
+        life: 2.1,
+        splashRadius: 48,
+        kind: 'orb',
+        spawnAcidPool: true,
+        applyAcidDot: true,
+      });
+      this.spawnBurst(muzzle.x, muzzle.y, '#84cc16', 6);
+    }
+  }
+
+  private applyAcidDotStack(targetKey: TargetKey) {
+    let list = this.acidDotStacks.get(targetKey);
+    if (!list) {
+      list = [];
+      this.acidDotStacks.set(targetKey, list);
+    }
+    if (list.length < 10) {
+      list.push(3.0);
+    } else {
+      // Refresh shortest remaining timer so max 10 stacks (10/sec) stay crisp
+      let minIdx = 0;
+      for (let i = 1; i < list.length; i++) {
+        if (list[i] < list[minIdx]) minIdx = i;
+      }
+      list[minIdx] = 3.0;
+    }
   }
 
   private isPlayerMoving(): boolean {
@@ -5298,6 +5541,9 @@ export class ArenaEngine {
           : null,
       clockTimeStopActive: this.charId === 'clockman' && this.pClockTimeStopTimer > 0,
       clockSelfHealActive: this.charId === 'clockman' && this.pClockSelfHealTimer > 0,
+      mafiaAcidSprayActive: this.charId === 'mafia' && this.pMafiaAcidSprayActive,
+      mafiaLasersActive: this.charId === 'mafia' && this.pMafiaLasersActive,
+      mafiaSpinActive: this.charId === 'mafia' && this.pMafiaSpinTimer > 0,
     };
   }
 
@@ -6767,6 +7013,12 @@ export class ArenaEngine {
       if (this.pInjuredTitanYouAreMineTimer > 0 && this.pInjuredTitanYouAreMineTimer <= 4.0) {
         this.pAttackKind = 'lasers';
       }
+    } else if (
+      this.charId === 'mafia' &&
+      (this.pMafiaAcidSprayActive || this.pMafiaLasersActive || this.pMafiaSpinTimer > 0 || this.pMafiaSpamPairsLeft > 0)
+    ) {
+      this.pCastAnim = Math.max(this.pCastAnim, 0.58);
+      if (this.pMafiaSpinTimer > 0) this.pAttackKind = 'mafia_spin';
     } else if (this.pStompTimer > 0) {
       if (this.pSwing <= 0) this.pAttackKind = 'keyboard';
     } else if (this.pSwing <= 0 && this.pCastAnim <= 0) {
@@ -7033,6 +7285,9 @@ export class ArenaEngine {
           speakerKnifeMissing: myOpts.speakerKnifeMissing,
           injuredAbsorbActive: myOpts.injuredAbsorbActive,
           injuredHeldOrb: myOpts.injuredHeldOrb,
+          mafiaAcidSprayActive: myOpts.mafiaAcidSprayActive,
+          mafiaLasersActive: myOpts.mafiaLasersActive,
+          mafiaSpinActive: myOpts.mafiaSpinActive,
         });
       }
 
@@ -7197,6 +7452,9 @@ export class ArenaEngine {
           speakerKnifeMissing: myOpts.speakerKnifeMissing,
           injuredAbsorbActive: myOpts.injuredAbsorbActive,
           injuredHeldOrb: myOpts.injuredHeldOrb,
+          mafiaAcidSprayActive: myOpts.mafiaAcidSprayActive,
+          mafiaLasersActive: myOpts.mafiaLasersActive,
+          mafiaSpinActive: myOpts.mafiaSpinActive,
         });
       }
     }
@@ -8264,6 +8522,85 @@ export class ArenaEngine {
       }
     }
 
+    // Semi-Titan Mafia: staggered Acid Spam volley (remaining 2 pairs -> 6 orbs total)
+    if (this.charId === 'mafia' && this.pMafiaSpamPairsLeft > 0) {
+      this.pMafiaSpamTimer -= dt;
+      if (this.pMafiaSpamTimer <= 0) {
+        this.pMafiaSpamPairsLeft--;
+        this.pMafiaSpamTimer = 0.12;
+        const nearestT = this.getNearestLivingTarget();
+        const hands = getHeroHandWorldPositions(
+          this.charId,
+          this.px,
+          this.py,
+          this.pRadius * this.pScaleMultiplier,
+          this.getPlayerSpriteOpts()
+        );
+        const spamAng =
+          this.autoAim || !this.mouseArena.active
+            ? Math.atan2(nearestT.y - this.py, nearestT.x - this.px)
+            : Math.atan2(this.mouseArena.y - this.py, this.mouseArena.x - this.px);
+        this.pMafiaSpamAngle = spamAng;
+        this.pCastAnim = 1;
+        this.sfx.orb();
+        this.fireMafiaAcidOrbPair(hands, this.pMafiaSpamAngle, nearestT);
+      }
+    }
+
+    // Semi-Titan Mafia: toggleable yellow claw lasers SFX hum
+    if (this.charId === 'mafia' && this.pMafiaLasersActive) {
+      this.pMafiaLasersSfxTimer -= dt;
+      if (this.pMafiaLasersSfxTimer <= 0) {
+        this.pMafiaLasersSfxTimer = 0.85;
+        this.sfx.laser(0.8);
+      }
+    }
+
+    // Semi-Titan Mafia: Spin (exact same pattern as Upgrade Titan Speaker Man, firing green acid orbs)
+    if (this.charId === 'mafia' && this.pMafiaSpinTimer > 0) {
+      this.pMafiaSpinTimer = Math.max(0, this.pMafiaSpinTimer - dt);
+      this.pMafiaSpinTick -= dt;
+      currentSpeed *= 1.35;
+      if (Math.random() < 0.65) {
+        const sparkAng = this.time * 20 + (Math.random() - 0.5) * 0.5;
+        this.addParticle({
+          x: this.px + Math.cos(sparkAng) * (this.pRadius * 1.45),
+          y: this.py + Math.sin(sparkAng) * (this.pRadius * 1.15),
+          vx: Math.cos(sparkAng + Math.PI / 2) * 145,
+          vy: Math.sin(sparkAng + Math.PI / 2) * 145,
+          size: 5,
+          color: Math.random() > 0.35 ? '#84cc16' : '#dcfce7',
+          life: 0.24,
+          maxLife: 0.24,
+        });
+      }
+      if (this.pMafiaSpinTick <= 0) {
+        this.pMafiaSpinTick = 0.28;
+        const shots = 8;
+        for (let k = 0; k < shots; k++) {
+          const shotAng = this.pMafiaSpinVolleyAngle + (k * Math.PI * 2) / shots;
+          this.pushPlayerProjectile({
+            fromPlayer: true,
+            x: this.px + Math.cos(shotAng) * (this.pRadius * 0.8),
+            y: this.py + Math.sin(shotAng) * (this.pRadius * 0.8),
+            vx: Math.cos(shotAng) * 690,
+            vy: Math.sin(shotAng) * 690,
+            radius: 13,
+            damage: 25,
+            knockback: 130,
+            color: '#22c55e',
+            coreColor: '#dcfce7',
+            life: 1.85,
+            splashRadius: 45,
+            kind: 'orb',
+            applyAcidDot: true,
+          });
+        }
+        this.pMafiaSpinVolleyAngle += 0.39;
+        this.sfx.orb();
+      }
+    }
+
     if (this.pSpeakerSoundBlastTimer > 0) {
       this.pSpeakerSoundBlastTimer = Math.max(0, this.pSpeakerSoundBlastTimer - dt);
       currentSpeed *= 0.25; // 75% self slow
@@ -8888,6 +9225,67 @@ export class ArenaEngine {
             const diff = Math.abs(Math.atan2(Math.sin(ang - flameAngle), Math.cos(ang - flameAngle)));
             if (diff <= 0.62) {
               this.damageTarget(t.key, this.pFlameDmg, Math.cos(ang) * 55, Math.sin(ang) * 55, this.pFlameColor);
+            }
+          }
+        }
+      }
+    }
+
+    // Semi-Titan Mafia: toggleable Acid Spray (sprayer stream from both cannons, 70/sec = 7 per 0.1s)
+    if (this.charId === 'mafia' && this.pMafiaAcidSprayActive && !(this.isCoopMode && this.coopDowned)) {
+      this.pMafiaAcidSprayTick -= dt;
+      this.pMafiaAcidSpraySfxTimer -= dt;
+      const sprayAngle = this.pAngle;
+      const hands = getHeroHandWorldPositions(
+        this.charId,
+        this.px,
+        this.py,
+        this.pRadius * this.pScaleMultiplier,
+        this.getPlayerSpriteOpts()
+      );
+      for (let h = 0; h < 2; h++) {
+        const muzzle = hands[h];
+        for (let k = 0; k < 3; k++) {
+          const spread = (Math.random() - 0.5) * 0.52;
+          const spd = 440 + Math.random() * 290;
+          const r = Math.random();
+          this.addParticle({
+            x: muzzle.x + (Math.random() - 0.5) * 4,
+            y: muzzle.y + (Math.random() - 0.5) * 4,
+            vx: Math.cos(sprayAngle + spread) * spd,
+            vy: Math.sin(sprayAngle + spread) * spd,
+            size: r > 0.6 ? 8 + Math.random() * 6 : 3.5 + Math.random() * 3.5,
+            color: r > 0.65 ? '#bef264' : r > 0.25 ? '#84cc16' : '#22c55e',
+            life: 0.32 + Math.random() * 0.18,
+            maxLife: 0.48,
+          });
+        }
+      }
+      if (this.pMafiaAcidSpraySfxTimer <= 0) {
+        this.pMafiaAcidSpraySfxTimer = 0.28;
+        this.sfx.flame?.();
+      }
+      if (this.pMafiaAcidSprayTick <= 0) {
+        this.pMafiaAcidSprayTick = 0.1;
+        const originX = (hands[0].x + hands[1].x) * 0.5;
+        const originY = (hands[0].y + hands[1].y) * 0.5;
+        for (const t of this.getLivingTargets()) {
+          const dx = t.x - originX;
+          const dy = t.y - originY;
+          const dist = Math.hypot(dx, dy);
+          if (dist <= 340 + t.radius) {
+            const ang = Math.atan2(dy, dx);
+            const diff = Math.abs(Math.atan2(Math.sin(ang - sprayAngle), Math.cos(ang - sprayAngle)));
+            if (diff <= 0.55 || dist <= t.radius + 36) {
+              this.damageTarget(t.key, 7, Math.cos(ang) * 18, Math.sin(ang) * 18, '#84cc16');
+              if (Math.random() < 0.45) {
+                this.spawnBurst(
+                  t.x + (Math.random() - 0.5) * t.radius * 0.6,
+                  t.y + (Math.random() - 0.5) * t.radius * 0.6,
+                  '#a3e635',
+                  2
+                );
+              }
             }
           }
         }
@@ -11131,6 +11529,8 @@ export class ArenaEngine {
       if (p.life <= 0 || p.x < 0 || p.x > ARENA_W || p.y < 0 || p.y > ARENA_H) {
         if (p.kind === 'acid') {
           this.acidPools.push({ x: p.x, y: p.y, radius: 56, life: 3.0, tickTimer: 0.3 });
+        } else if (p.spawnAcidPool && p.fromPlayer && !p.visualOnly && p.x >= 0 && p.x <= ARENA_W && p.y >= 0 && p.y <= ARENA_H) {
+          this.acidPools.push({ x: p.x, y: p.y, radius: 56, life: 3.0, tickTimer: 0.3, fromPlayer: true });
         }
         if (p.kind === 'hammer') {
           this.pTitanHammerThrownTimer = Math.min(this.pTitanHammerThrownTimer, 0.15);
@@ -11273,6 +11673,20 @@ export class ArenaEngine {
               }
             } else if (p.splashRadius || p.kind === 'orb') {
               this.sfx.explosion(p.splashRadius ? 0.3 : 0.24);
+            }
+            if (p.applyAcidDot) {
+              this.applyAcidDotStack(target.key);
+              this.spawnBurst(p.x, p.y, '#84cc16', 5);
+            }
+            if (p.spawnAcidPool) {
+              this.acidPools.push({
+                x: p.x,
+                y: p.y,
+                radius: 58,
+                life: 3.2,
+                tickTimer: 0.45,
+                fromPlayer: true,
+              });
             }
             if (p.splashRadius) {
               this.shockwaves.push({
@@ -11448,13 +11862,74 @@ export class ArenaEngine {
       pool.tickTimer -= dt;
       if (pool.tickTimer <= 0) {
         pool.tickTimer = 0.5;
-        if (Math.hypot(this.px - pool.x, this.py - pool.y) <= pool.radius + this.pRadius * 0.6) {
+        if (pool.fromPlayer) {
+          for (const t of this.getLivingTargets()) {
+            if (Math.hypot(t.x - pool.x, t.y - pool.y) <= pool.radius + t.radius * 0.6) {
+              this.damageTarget(t.key, 8, 0, 0, '#84cc16');
+            }
+          }
+        } else if (Math.hypot(this.px - pool.x, this.py - pool.y) <= pool.radius + this.pRadius * 0.6) {
           this.damagePlayer(8, 0, 0, pool.x, pool.y);
         }
       }
       if (pool.life <= 0) {
         const poolIdx = this.acidPools.indexOf(pool);
         if (poolIdx !== -1) this.acidPools.splice(poolIdx, 1);
+      }
+    }
+
+    // Update stacking acid DoT passive (green orbs: 1/sec per stack for 3s, up to 10/sec)
+    if (this.acidDotStacks.size > 0) {
+      const livingByKey = new Map(this.getLivingTargets().map((t) => [t.key, t]));
+      for (const [tKey, timers] of Array.from(this.acidDotStacks.entries())) {
+        const target = livingByKey.get(tKey);
+        if (!target) {
+          this.acidDotStacks.delete(tKey);
+          this.acidDotAccum.delete(tKey);
+          this.acidDotTextTimer.delete(tKey);
+          continue;
+        }
+        const stackCount = Math.min(10, timers.length);
+        let accum = (this.acidDotAccum.get(tKey) ?? 0) + stackCount * dt;
+        let tTimer = (this.acidDotTextTimer.get(tKey) ?? 0.95) - dt;
+
+        for (let sIdx = timers.length - 1; sIdx >= 0; sIdx--) {
+          timers[sIdx] -= dt;
+          if (timers[sIdx] <= 0) timers.splice(sIdx, 1);
+        }
+
+        // Bubbling green acid particles while poisoned
+        if (timers.length > 0 && Math.random() < Math.min(0.65, 0.14 + stackCount * 0.05)) {
+          this.addParticle({
+            x: target.x + (Math.random() - 0.5) * target.radius * 1.1,
+            y: target.y + (Math.random() - 0.5) * target.radius * 0.9,
+            vx: (Math.random() - 0.5) * 24,
+            vy: -38 - Math.random() * 34,
+            size: 3 + Math.random() * 3.5,
+            color: Math.random() > 0.4 ? '#84cc16' : '#bef264',
+            life: 0.45,
+            maxLife: 0.45,
+          });
+        }
+
+        // Deal accumulated acid DoT cleanly every ~0.5s or flush remaining integer on expiry
+        if (tTimer <= 0 || timers.length === 0) {
+          const dmgToDeal = timers.length === 0 ? Math.round(accum) : Math.floor(accum + 1e-6);
+          if (dmgToDeal >= 1) {
+            accum = Math.max(0, accum - dmgToDeal);
+            this.damageTarget(tKey, dmgToDeal, 0, 0, '#a3e635');
+          }
+          tTimer = 0.5;
+        }
+
+        if (timers.length === 0) {
+          this.acidDotStacks.delete(tKey);
+          this.acidDotAccum.delete(tKey);
+          this.acidDotTextTimer.delete(tKey);
+        } else {
+          this.acidDotAccum.set(tKey, accum);
+          this.acidDotTextTimer.set(tKey, tTimer);
+        }
       }
     }
 
@@ -11800,14 +12275,30 @@ export class ArenaEngine {
 
     // Acid pools
     for (const pool of this.acidPools) {
-      const alpha = Math.min(1, pool.life / 1.0) * 0.45;
-      ctx.fillStyle = `rgba(132, 204, 22, ${alpha})`;
-      ctx.strokeStyle = `rgba(190, 242, 100, ${alpha * 1.4})`;
-      ctx.lineWidth = 2.5;
+      const alpha = Math.min(1, pool.life / 1.0) * (pool.fromPlayer ? 0.5 : 0.45);
+      ctx.fillStyle = pool.fromPlayer
+        ? `rgba(101, 163, 13, ${alpha})`
+        : `rgba(132, 204, 22, ${alpha})`;
+      ctx.strokeStyle = pool.fromPlayer
+        ? `rgba(163, 230, 53, ${alpha * 1.55})`
+        : `rgba(190, 242, 100, ${alpha * 1.4})`;
+      ctx.lineWidth = pool.fromPlayer ? 3 : 2.5;
       ctx.beginPath();
       ctx.arc(pool.x, pool.y, pool.radius, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
+      // Subtle animated inner acid ripples/bubbles
+      const bPhase = (this.time * 2.4 + pool.x * 0.03) % 1;
+      ctx.fillStyle = `rgba(217, 249, 157, ${alpha * (1 - bPhase) * 0.9})`;
+      ctx.beginPath();
+      ctx.arc(
+        pool.x + Math.cos(pool.y + this.time) * pool.radius * 0.35,
+        pool.y + Math.sin(pool.x + this.time * 1.2) * pool.radius * 0.35,
+        3 + bPhase * 5,
+        0,
+        Math.PI * 2
+      );
+      ctx.fill();
     }
 
     // TV Man floor slam cracks
@@ -12840,6 +13331,84 @@ export class ArenaEngine {
       ctx.restore();
     }
 
+    // Semi-Titan Mafia pressurized acid spray mist cones (local, PvP opponent, Co-op teammates)
+    const drawMafiaSprayCones = (
+      hx: number,
+      hy: number,
+      hRadius: number,
+      hAngle: number,
+      hOpts: SpriteRenderOptions
+    ) => {
+      const hands = getHeroHandWorldPositions('mafia', hx, hy, hRadius, hOpts);
+      const len = 325;
+      const halfSpread = 0.34;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (const m of hands) {
+        const grad = ctx.createRadialGradient(m.x, m.y, 4, m.x, m.y, len);
+        grad.addColorStop(0, 'rgba(217, 249, 157, 0.52)');
+        grad.addColorStop(0.35, 'rgba(132, 204, 22, 0.32)');
+        grad.addColorStop(0.75, 'rgba(34, 197, 94, 0.14)');
+        grad.addColorStop(1, 'rgba(34, 197, 94, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.moveTo(m.x, m.y);
+        ctx.arc(m.x, m.y, len, hAngle - halfSpread, hAngle + halfSpread);
+        ctx.closePath();
+        ctx.fill();
+
+        // Pressurized liquid spray streaks inside cone
+        ctx.strokeStyle = 'rgba(190, 242, 100, 0.48)';
+        ctx.lineWidth = 2.2;
+        for (let sIdx = 0; sIdx < 4; sIdx++) {
+          const jitter = Math.sin(this.time * 38 + sIdx * 2.1 + m.x * 0.05) * (halfSpread * 0.78);
+          const sLen = len * (0.45 + ((this.time * 3.8 + sIdx * 0.27) % 0.55));
+          ctx.beginPath();
+          ctx.moveTo(m.x + Math.cos(hAngle + jitter) * 8, m.y + Math.sin(hAngle + jitter) * 8);
+          ctx.lineTo(m.x + Math.cos(hAngle + jitter) * sLen, m.y + Math.sin(hAngle + jitter) * sLen);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    };
+
+    if (this.charId === 'mafia' && this.pMafiaAcidSprayActive && !(this.isCoopMode && this.coopDowned)) {
+      drawMafiaSprayCones(this.px, this.py, this.pRadius * this.pScaleMultiplier, this.pAngle, this.getPlayerSpriteOpts());
+    }
+    if (this.isPvpMode && this.pvpOpponentCharId === 'mafia' && this.oppMafiaAcidSprayActive && this.eHp > 0) {
+      drawMafiaSprayCones(this.ex, this.ey, this.eRadius * this.oppScaleMultiplier, this.eAngle, this.getOpponentHeroSpriteOpts());
+    }
+    if (this.isCoopMode) {
+      for (const peer of this.coopPeers.values()) {
+        if (peer.alive && peer.character === 'mafia' && peer.mafiaAcidSprayActive) {
+          const peerRadius = (CHARACTERS[peer.character]?.radius ?? 46) * (peer.scaleMultiplier || 1);
+          drawMafiaSprayCones(peer.x, peer.y, peerRadius, peer.angle, this.getCoopPeerSpriteOpts(peer));
+        }
+      }
+    }
+
+    // Stacking Acid DoT overhead badge on poisoned targets
+    if (this.acidDotStacks.size > 0) {
+      for (const t of this.getLivingTargets()) {
+        const stacks = this.acidDotStacks.get(t.key)?.length ?? 0;
+        if (stacks <= 0) continue;
+        ctx.save();
+        const badgeY = t.y - t.radius - 28;
+        ctx.font = 'bold 11px "JetBrains Mono", monospace';
+        ctx.textAlign = 'center';
+        const label = `🧪 ×${stacks} (-${stacks}/с)`;
+        const tw = ctx.measureText(label).width;
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
+        ctx.strokeStyle = '#84cc16';
+        ctx.lineWidth = 1.4;
+        ctx.fillRect(t.x - tw / 2 - 6, badgeY - 11, tw + 12, 16);
+        ctx.strokeRect(t.x - tw / 2 - 6, badgeY - 11, tw + 12, 16);
+        ctx.fillStyle = '#bef264';
+        ctx.fillText(label, t.x, badgeY + 1);
+        ctx.restore();
+      }
+    }
+
     // Injured Titan Camera Man YOU'RE MY claw grab & phase-2 dual shoulder laser roast visuals
     if (this.charId === 'injured_titan' && this.pInjuredTitanYouAreMineTimer > 0) {
       const targetKey = this.pInjuredTitanYouAreMineTargetKey ?? 'main';
@@ -13835,6 +14404,10 @@ export class ArenaEngine {
       bruteAssistUsed: this.charId === 'brute' && this.pBruteAssistUsed,
       clockmanTimeStopRemaining: this.charId === 'clockman' ? this.pClockTimeStopTimer : 0,
       clockmanShurikenCount: this.charId === 'clockman' ? this.clockShurikens.length : 0,
+      mafiaAcidSprayActive: this.charId === 'mafia' && this.pMafiaAcidSprayActive,
+      mafiaLasersActive: this.charId === 'mafia' && this.pMafiaLasersActive,
+      mafiaSpinRemaining: this.charId === 'mafia' ? this.pMafiaSpinTimer : 0,
+      enemyAcidStacks: this.acidDotStacks.get('main')?.length ?? 0,
       isSandbox: this.isSandboxMode,
       sandboxTimeStopped: this.isSandboxMode && this.sandboxTimeStopped,
       sandboxHasEnemy: this.isSandboxMode && this.sandboxEnemyKind !== 'none' && (this.eHp > 0 || (this.allyActive && this.allyHp > 0)),

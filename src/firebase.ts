@@ -36,6 +36,7 @@ const ALLOWED_CHAR_IDS = new Set([
   'clockman',
   'injured_titan',
   'injured_speakerman',
+  'mafia',
 ]);
 
 const SAFE_ID_RE = /^[a-zA-Z0-9_-]+$/;
@@ -153,6 +154,9 @@ export interface FirestoreProfileData {
   scientistKilledByTvman: number;
   gman4KilledAny: number;
   speakermanAchievementUnlocked: boolean;
+  scientistKilledAny: number;
+  skullKilledAny: number;
+  mafiaAchievementUnlocked: boolean;
   playtimeSeconds: number;
   claimedGrantIds: string[];
   linkedGameIds: string[];
@@ -171,12 +175,15 @@ const remoteFloorCache = new Map<
     scientistKilledByTitan: number;
     scientistKilledByTvman: number;
     gman4KilledAny: number;
+    scientistKilledAny: number;
+    skullKilledAny: number;
     playtimeSeconds: number;
     juggernautKilledByTvman: boolean;
     tvmanAchievementUnlocked: boolean;
     juggernautKilledByTitan: boolean;
     titanAchievementUnlocked: boolean;
     speakermanAchievementUnlocked: boolean;
+    mafiaAchievementUnlocked: boolean;
   }
 >();
 
@@ -236,12 +243,15 @@ export async function loadFirestoreProfile(uid: string): Promise<FirestoreLoadRe
         scientistKilledByTitan: 0,
         scientistKilledByTvman: 0,
         gman4KilledAny: 0,
+        scientistKilledAny: 0,
+        skullKilledAny: 0,
         playtimeSeconds: 0,
         juggernautKilledByTvman: false,
         tvmanAchievementUnlocked: false,
         juggernautKilledByTitan: false,
         titanAchievementUnlocked: false,
         speakermanAchievementUnlocked: false,
+        mafiaAchievementUnlocked: false,
       });
       return { status: 'empty', profile: null };
     }
@@ -292,6 +302,9 @@ export async function loadFirestoreProfile(uid: string): Promise<FirestoreLoadRe
       scientistKilledByTvman: clampInt(raw.scientistKilledByTvman, 1_000_000),
       gman4KilledAny: clampInt(raw.gman4KilledAny, 1_000_000),
       speakermanAchievementUnlocked: Boolean(raw.speakermanAchievementUnlocked),
+      scientistKilledAny: clampInt(raw.scientistKilledAny, 1_000_000),
+      skullKilledAny: clampInt(raw.skullKilledAny, 1_000_000),
+      mafiaAchievementUnlocked: Boolean(raw.mafiaAchievementUnlocked),
       playtimeSeconds: clampInt(raw.playtimeSeconds),
       claimedGrantIds,
       linkedGameIds,
@@ -307,12 +320,15 @@ export async function loadFirestoreProfile(uid: string): Promise<FirestoreLoadRe
       scientistKilledByTitan: parsed.scientistKilledByTitan,
       scientistKilledByTvman: parsed.scientistKilledByTvman,
       gman4KilledAny: parsed.gman4KilledAny,
+      scientistKilledAny: parsed.scientistKilledAny,
+      skullKilledAny: parsed.skullKilledAny,
       playtimeSeconds: parsed.playtimeSeconds,
       juggernautKilledByTvman: parsed.juggernautKilledByTvman,
       tvmanAchievementUnlocked: parsed.tvmanAchievementUnlocked,
       juggernautKilledByTitan: parsed.juggernautKilledByTitan,
       titanAchievementUnlocked: parsed.titanAchievementUnlocked,
       speakermanAchievementUnlocked: parsed.speakermanAchievementUnlocked,
+      mafiaAchievementUnlocked: parsed.mafiaAchievementUnlocked,
     });
 
     return { status: 'ok', profile: parsed };
@@ -384,6 +400,14 @@ export async function saveFirestoreProfile(
     clampInt(profile.scientistKilledByTvman, 1_000_000)
   );
   const gman4KilledAny = Math.max(floor?.gman4KilledAny || 0, clampInt(profile.gman4KilledAny, 1_000_000));
+  const scientistKilledAny = Math.max(
+    floor?.scientistKilledAny || 0,
+    clampInt(profile.scientistKilledAny, 1_000_000)
+  );
+  const skullKilledAny = Math.max(
+    floor?.skullKilledAny || 0,
+    clampInt(profile.skullKilledAny, 1_000_000)
+  );
   const playtimeSeconds = Math.max(floor?.playtimeSeconds || 0, clampInt(profile.playtimeSeconds));
   const juggernautKilledByTvman = Boolean(floor?.juggernautKilledByTvman || profile.juggernautKilledByTvman);
   const tvmanAchievementUnlocked = Boolean(floor?.tvmanAchievementUnlocked || profile.tvmanAchievementUnlocked);
@@ -391,6 +415,9 @@ export async function saveFirestoreProfile(
   const titanAchievementUnlocked = Boolean(floor?.titanAchievementUnlocked || profile.titanAchievementUnlocked);
   const speakermanAchievementUnlocked = Boolean(
     floor?.speakermanAchievementUnlocked || profile.speakermanAchievementUnlocked
+  );
+  const mafiaAchievementUnlocked = Boolean(
+    floor?.mafiaAchievementUnlocked || profile.mafiaAchievementUnlocked
   );
   const coins = clampInt(profile.coins);
 
@@ -410,6 +437,9 @@ export async function saveFirestoreProfile(
     scientistKilledByTvman,
     gman4KilledAny,
     speakermanAchievementUnlocked,
+    scientistKilledAny,
+    skullKilledAny,
+    mafiaAchievementUnlocked,
     playtimeSeconds,
     claimedGrantIds,
     updatedAt: serverTimestamp(),
@@ -436,12 +466,15 @@ export async function saveFirestoreProfile(
       scientistKilledByTitan,
       scientistKilledByTvman,
       gman4KilledAny,
+      scientistKilledAny,
+      skullKilledAny,
       playtimeSeconds,
       juggernautKilledByTvman,
       tvmanAchievementUnlocked,
       juggernautKilledByTitan,
       titanAchievementUnlocked,
       speakermanAchievementUnlocked,
+      mafiaAchievementUnlocked,
     });
     return { ok: true };
   } catch (error) {

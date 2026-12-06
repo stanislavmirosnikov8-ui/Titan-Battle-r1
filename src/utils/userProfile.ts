@@ -28,6 +28,9 @@ export interface CloudPlayerProfile {
   scientistKilledByTvman?: number;
   gman4KilledAny?: number;
   speakermanAchievementUnlocked?: boolean;
+  scientistKilledAny?: number;
+  skullKilledAny?: number;
+  mafiaAchievementUnlocked?: boolean;
   playtimeSeconds?: number;
   claimedGrantIds?: string[];
   updatedAt: number;
@@ -47,6 +50,7 @@ const VALID_CHARACTER_IDS = new Set([
   'clockman',
   'injured_titan',
   'injured_speakerman',
+  'mafia',
 ]);
 
 const API_BASE = (
@@ -536,6 +540,18 @@ export function getInjuredSpeakermanAchievementStorageKey(userId: string): strin
   return `titan_achievement_injured_speakerman_${userId}`;
 }
 
+export function getScientistKilledAnyStorageKey(userId: string): string {
+  return `titan_scientist_killed_any_${userId}`;
+}
+
+export function getSkullKilledAnyStorageKey(userId: string): string {
+  return `titan_skull_killed_any_${userId}`;
+}
+
+export function getMafiaAchievementStorageKey(userId: string): string {
+  return `titan_achievement_mafia_${userId}`;
+}
+
 export function loadSpeakermanDamage(userId: string): number {
   if (typeof window === 'undefined') return 0;
   try {
@@ -654,6 +670,75 @@ export function unlockInjuredSpeakermanAchievement(userId: string): void {
   } catch {}
 }
 
+export function loadScientistKilledAny(userId: string): number {
+  if (typeof window === 'undefined') return 0;
+  try {
+    const raw = localStorage.getItem(getScientistKilledAnyStorageKey(userId));
+    if (raw) {
+      const parsed = parseInt(raw, 10);
+      if (!isNaN(parsed) && parsed >= 0) return parsed;
+    }
+  } catch {}
+  return 0;
+}
+
+export function addScientistKilledAny(userId: string, count: number = 1): number {
+  if (typeof window === 'undefined') return 0;
+  try {
+    const cur = loadScientistKilledAny(userId);
+    const next = cur + Math.max(0, Math.floor(count));
+    localStorage.setItem(getScientistKilledAnyStorageKey(userId), String(next));
+    return next;
+  } catch {
+    return 0;
+  }
+}
+
+export function loadSkullKilledAny(userId: string): number {
+  if (typeof window === 'undefined') return 0;
+  try {
+    const raw = localStorage.getItem(getSkullKilledAnyStorageKey(userId));
+    if (raw) {
+      const parsed = parseInt(raw, 10);
+      if (!isNaN(parsed) && parsed >= 0) return parsed;
+    }
+  } catch {}
+  return 0;
+}
+
+export function addSkullKilledAny(userId: string, count: number = 1): number {
+  if (typeof window === 'undefined') return 0;
+  try {
+    const cur = loadSkullKilledAny(userId);
+    const next = cur + Math.max(0, Math.floor(count));
+    localStorage.setItem(getSkullKilledAnyStorageKey(userId), String(next));
+    return next;
+  } catch {
+    return 0;
+  }
+}
+
+export function isMafiaAchievementUnlocked(userId: string, hasExecutionerOverride?: boolean): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    if (localStorage.getItem(getMafiaAchievementStorageKey(userId)) === 'true') return true;
+    const hasExec =
+      hasExecutionerOverride !== undefined
+        ? hasExecutionerOverride
+        : Boolean(loadUnlockedChars(userId).executioner);
+    return hasExec && loadScientistKilledAny(userId) >= 2 && loadSkullKilledAny(userId) >= 5;
+  } catch {
+    return false;
+  }
+}
+
+export function unlockMafiaAchievement(userId: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(getMafiaAchievementStorageKey(userId), 'true');
+  } catch {}
+}
+
 export function getPlaytimeStorageKey(userId: string): string {
   return `titan_playtime_seconds_${userId}`;
 }
@@ -706,6 +791,10 @@ export function buildLocalProfileSnapshot(userId: string): CloudPlayerProfile {
   if (playtimeSeconds >= CLOCKMAN_UNLOCK_PLAYTIME_SECONDS) {
     unlockedChars.clockman = true;
   }
+  const mafiaAch = isMafiaAchievementUnlocked(userId, Boolean(unlockedChars.executioner));
+  if (mafiaAch) {
+    unlockedChars.mafia = true;
+  }
   return {
     coins: loadLocalCoins(userId),
     unlockedChars,
@@ -721,6 +810,9 @@ export function buildLocalProfileSnapshot(userId: string): CloudPlayerProfile {
     scientistKilledByTvman: loadScientistKilledByTvman(userId),
     gman4KilledAny: loadGman4KilledAny(userId),
     speakermanAchievementUnlocked: isInjuredSpeakermanAchievementUnlocked(userId),
+    scientistKilledAny: loadScientistKilledAny(userId),
+    skullKilledAny: loadSkullKilledAny(userId),
+    mafiaAchievementUnlocked: mafiaAch,
     playtimeSeconds,
     claimedGrantIds: loadClaimedGrantIds(userId),
     updatedAt: loadLocalUpdatedAt(userId) || Date.now(),
@@ -733,6 +825,12 @@ export function applyProfileLocally(userId: string, profile: CloudPlayerProfile)
   const unlocked = { ...profile.unlockedChars };
   if (playtime >= CLOCKMAN_UNLOCK_PLAYTIME_SECONDS) {
     unlocked.clockman = true;
+  }
+  if (
+    profile.mafiaAchievementUnlocked ||
+    (unlocked.executioner && (profile.scientistKilledAny || 0) >= 2 && (profile.skullKilledAny || 0) >= 5)
+  ) {
+    unlocked.mafia = true;
   }
   saveUnlockedChars(userId, unlocked);
   savePlaytimeSeconds(userId, playtime);
@@ -788,6 +886,24 @@ export function applyProfileLocally(userId: string, profile: CloudPlayerProfile)
   if (profile.speakermanAchievementUnlocked) {
     unlockInjuredSpeakermanAchievement(userId);
   }
+  if (typeof profile.scientistKilledAny === 'number') {
+    try {
+      const next = Math.max(loadScientistKilledAny(userId), Math.floor(profile.scientistKilledAny));
+      localStorage.setItem(getScientistKilledAnyStorageKey(userId), String(next));
+    } catch {}
+  }
+  if (typeof profile.skullKilledAny === 'number') {
+    try {
+      const next = Math.max(loadSkullKilledAny(userId), Math.floor(profile.skullKilledAny));
+      localStorage.setItem(getSkullKilledAnyStorageKey(userId), String(next));
+    } catch {}
+  }
+  if (
+    profile.mafiaAchievementUnlocked ||
+    (unlocked.executioner && loadScientistKilledAny(userId) >= 2 && loadSkullKilledAny(userId) >= 5)
+  ) {
+    unlockMafiaAchievement(userId);
+  }
   if (profile.updatedAt) {
     saveLocalUpdatedAt(userId, profile.updatedAt);
   }
@@ -837,6 +953,13 @@ function sanitizeIncomingProfile(raw: any): CloudPlayerProfile | null {
       ? Math.min(1_000_000, Math.floor(raw.gman4KilledAny))
       : 0,
     speakermanAchievementUnlocked: Boolean(raw.speakermanAchievementUnlocked),
+    scientistKilledAny: typeof raw.scientistKilledAny === 'number' && isFinite(raw.scientistKilledAny) && raw.scientistKilledAny >= 0
+      ? Math.min(1_000_000, Math.floor(raw.scientistKilledAny))
+      : 0,
+    skullKilledAny: typeof raw.skullKilledAny === 'number' && isFinite(raw.skullKilledAny) && raw.skullKilledAny >= 0
+      ? Math.min(1_000_000, Math.floor(raw.skullKilledAny))
+      : 0,
+    mafiaAchievementUnlocked: Boolean(raw.mafiaAchievementUnlocked),
     playtimeSeconds,
     claimedGrantIds: sanitizeGrantIds(raw.claimedGrantIds, 100),
     updatedAt: typeof raw.updatedAt === 'number' && isFinite(raw.updatedAt) ? raw.updatedAt : 0,
@@ -856,11 +979,14 @@ export function isMeaningfulProfile(profile: CloudPlayerProfile): boolean {
     (profile.scientistKilledByTitan || 0) > 0 ||
     (profile.scientistKilledByTvman || 0) > 0 ||
     (profile.gman4KilledAny || 0) > 0 ||
+    (profile.scientistKilledAny || 0) > 0 ||
+    (profile.skullKilledAny || 0) > 0 ||
     profile.juggernautKilledByTvman ||
     profile.tvmanAchievementUnlocked ||
     profile.juggernautKilledByTitan ||
     profile.titanAchievementUnlocked ||
     Boolean(profile.speakermanAchievementUnlocked) ||
+    Boolean(profile.mafiaAchievementUnlocked) ||
     (profile.playtimeSeconds || 0) >= 60 ||
     (profile.claimedGrantIds?.length || 0) > 0 ||
     Boolean(profile.customNickname && profile.customNickname.trim())
@@ -897,6 +1023,9 @@ export function getProfileFingerprint(
     Math.floor(Math.max(0, profile.scientistKilledByTvman || 0)),
     Math.floor(Math.max(0, profile.gman4KilledAny || 0)),
     profile.speakermanAchievementUnlocked ? 1 : 0,
+    Math.floor(Math.max(0, profile.scientistKilledAny || 0)),
+    Math.floor(Math.max(0, profile.skullKilledAny || 0)),
+    profile.mafiaAchievementUnlocked ? 1 : 0,
     pt,
     grants,
   ].join('|');
@@ -943,6 +1072,9 @@ export async function saveProfileToTelegramCloud(profile: CloudPlayerProfile): P
       scientistKilledByTvman: Math.max(0, Math.floor(profile.scientistKilledByTvman || 0)),
       gman4KilledAny: Math.max(0, Math.floor(profile.gman4KilledAny || 0)),
       speakermanAchievementUnlocked: Boolean(profile.speakermanAchievementUnlocked),
+      scientistKilledAny: Math.max(0, Math.floor(profile.scientistKilledAny || 0)),
+      skullKilledAny: Math.max(0, Math.floor(profile.skullKilledAny || 0)),
+      mafiaAchievementUnlocked: Boolean(profile.mafiaAchievementUnlocked),
       playtimeSeconds: Math.max(0, Math.floor(profile.playtimeSeconds || 0)),
       ...(compactGrants.length > 0 ? { claimedGrantIds: compactGrants } : {}),
       updatedAt: profile.updatedAt || Date.now(),
@@ -1024,6 +1156,9 @@ export async function saveAllCloudsNow(
           scientistKilledByTvman: stamped.scientistKilledByTvman || 0,
           gman4KilledAny: stamped.gman4KilledAny || 0,
           speakermanAchievementUnlocked: Boolean(stamped.speakermanAchievementUnlocked),
+          scientistKilledAny: stamped.scientistKilledAny || 0,
+          skullKilledAny: stamped.skullKilledAny || 0,
+          mafiaAchievementUnlocked: Boolean(stamped.mafiaAchievementUnlocked),
           playtimeSeconds: stamped.playtimeSeconds || 0,
           claimedGrantIds: stamped.claimedGrantIds || [],
         })
@@ -1140,6 +1275,15 @@ function mergeProfiles(
       gman4KilledAny >= 5 &&
       speakermanDamage >= 10000);
 
+  const scientistKilledAny = Math.max(...sources.map((s) => s.scientistKilledAny || 0), 0);
+  const skullKilledAny = Math.max(...sources.map((s) => s.skullKilledAny || 0), 0);
+  const mafiaAchievementUnlocked =
+    sources.some((s) => s.mafiaAchievementUnlocked) ||
+    (Boolean(unlockedChars.executioner) && scientistKilledAny >= 2 && skullKilledAny >= 5);
+  if (mafiaAchievementUnlocked) {
+    unlockedChars.mafia = true;
+  }
+
   // Choose coins from the freshest source if timestamps exist, otherwise max
   let coins = 0;
   const stamped = sources.filter((s) => s.updatedAt > 0);
@@ -1188,6 +1332,9 @@ function mergeProfiles(
     scientistKilledByTvman,
     gman4KilledAny,
     speakermanAchievementUnlocked,
+    scientistKilledAny,
+    skullKilledAny,
+    mafiaAchievementUnlocked,
     playtimeSeconds,
     claimedGrantIds,
     updatedAt,
@@ -1436,6 +1583,9 @@ export async function syncFullProfile(
         scientistKilledByTvman: firestoreRes.profile.scientistKilledByTvman,
         gman4KilledAny: firestoreRes.profile.gman4KilledAny,
         speakermanAchievementUnlocked: firestoreRes.profile.speakermanAchievementUnlocked,
+        scientistKilledAny: firestoreRes.profile.scientistKilledAny,
+        skullKilledAny: firestoreRes.profile.skullKilledAny,
+        mafiaAchievementUnlocked: firestoreRes.profile.mafiaAchievementUnlocked,
         playtimeSeconds: firestoreRes.profile.playtimeSeconds,
         claimedGrantIds: firestoreRes.profile.claimedGrantIds,
         updatedAt: firestoreRes.profile.updatedAt,
@@ -1575,7 +1725,10 @@ export async function syncFullProfile(
           (tgCloud.playtimeSeconds || 0) < (merged.playtimeSeconds || 0) ||
           tgCloud.tvmanAchievementUnlocked !== merged.tvmanAchievementUnlocked ||
           Boolean(tgCloud.titanAchievementUnlocked) !== merged.titanAchievementUnlocked ||
-          Boolean(tgCloud.speakermanAchievementUnlocked) !== Boolean(merged.speakermanAchievementUnlocked))));
+          Boolean(tgCloud.speakermanAchievementUnlocked) !== Boolean(merged.speakermanAchievementUnlocked) ||
+          (tgCloud.scientistKilledAny || 0) < (merged.scientistKilledAny || 0) ||
+          (tgCloud.skullKilledAny || 0) < (merged.skullKilledAny || 0) ||
+          Boolean(tgCloud.mafiaAchievementUnlocked) !== Boolean(merged.mafiaAchievementUnlocked))));
 
   if (needTgPush) {
     saveProfileToTelegramCloud(merged).catch(() => {});
@@ -1598,7 +1751,10 @@ export async function syncFullProfile(
       (serverProfile.playtimeSeconds || 0) < (merged.playtimeSeconds || 0) ||
       serverProfile.tvmanAchievementUnlocked !== merged.tvmanAchievementUnlocked ||
       Boolean(serverProfile.titanAchievementUnlocked) !== merged.titanAchievementUnlocked ||
-      Boolean(serverProfile.speakermanAchievementUnlocked) !== Boolean(merged.speakermanAchievementUnlocked));
+      Boolean(serverProfile.speakermanAchievementUnlocked) !== Boolean(merged.speakermanAchievementUnlocked) ||
+      (serverProfile.scientistKilledAny || 0) < (merged.scientistKilledAny || 0) ||
+      (serverProfile.skullKilledAny || 0) < (merged.skullKilledAny || 0) ||
+      Boolean(serverProfile.mafiaAchievementUnlocked) !== Boolean(merged.mafiaAchievementUnlocked));
 
   if (needServerPush) {
     fetch(apiUrl(`/api/profile/${encodeURIComponent(userId)}`), {
@@ -1636,6 +1792,9 @@ export async function syncFullProfile(
       scientistKilledByTvman: merged.scientistKilledByTvman || 0,
       gman4KilledAny: merged.gman4KilledAny || 0,
       speakermanAchievementUnlocked: Boolean(merged.speakermanAchievementUnlocked),
+      scientistKilledAny: merged.scientistKilledAny || 0,
+      skullKilledAny: merged.skullKilledAny || 0,
+      mafiaAchievementUnlocked: Boolean(merged.mafiaAchievementUnlocked),
       playtimeSeconds: merged.playtimeSeconds || 0,
       claimedGrantIds: merged.claimedGrantIds || [],
     });
@@ -1671,6 +1830,9 @@ export function exportProgressCode(userId: string): string {
     sv: snapshot.scientistKilledByTvman || 0,
     g4: snapshot.gman4KilledAny || 0,
     sa: snapshot.speakermanAchievementUnlocked ? 1 : 0,
+    sca: snapshot.scientistKilledAny || 0,
+    ska: snapshot.skullKilledAny || 0,
+    ma: snapshot.mafiaAchievementUnlocked ? 1 : 0,
     p: snapshot.playtimeSeconds || 0,
   };
   const json = JSON.stringify(payload);
@@ -1727,6 +1889,9 @@ export function parseProgressCode(rawCode: string): CloudPlayerProfile | null {
       scientistKilledByTvman: typeof data.sv === 'number' && data.sv >= 0 ? Math.floor(data.sv) : 0,
       gman4KilledAny: typeof data.g4 === 'number' && data.g4 >= 0 ? Math.floor(data.g4) : 0,
       speakermanAchievementUnlocked: Boolean(data.sa),
+      scientistKilledAny: typeof data.sca === 'number' && data.sca >= 0 ? Math.floor(data.sca) : 0,
+      skullKilledAny: typeof data.ska === 'number' && data.ska >= 0 ? Math.floor(data.ska) : 0,
+      mafiaAchievementUnlocked: Boolean(data.ma),
       playtimeSeconds,
       updatedAt: Date.now(),
     };

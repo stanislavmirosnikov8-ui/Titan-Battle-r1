@@ -60,7 +60,8 @@ service cloud.firestore {
           'injured_tvman',
           'clockman',
           'injured_titan',
-          'injured_speakerman'
+          'injured_speakerman',
+          'mafia'
         ]);
     }
 
@@ -89,6 +90,9 @@ service cloud.firestore {
           'scientistKilledByTvman',
           'gman4KilledAny',
           'speakermanAchievementUnlocked',
+          'scientistKilledAny',
+          'skullKilledAny',
+          'mafiaAchievementUnlocked',
           'playtimeSeconds',
           'claimedGrantIds',
           'schemaVersion',
@@ -112,6 +116,9 @@ service cloud.firestore {
           'scientistKilledByTvman',
           'gman4KilledAny',
           'speakermanAchievementUnlocked',
+          'scientistKilledAny',
+          'skullKilledAny',
+          'mafiaAchievementUnlocked',
           'playtimeSeconds',
           'claimedGrantIds',
           'schemaVersion',
@@ -137,6 +144,9 @@ service cloud.firestore {
         isNonNegInt(data.scientistKilledByTvman, 1000000) &&
         isNonNegInt(data.gman4KilledAny, 1000000) &&
         data.speakermanAchievementUnlocked is bool &&
+        isNonNegInt(data.scientistKilledAny, 1000000) &&
+        isNonNegInt(data.skullKilledAny, 1000000) &&
+        data.mafiaAchievementUnlocked is bool &&
         isNonNegInt(data.playtimeSeconds, 1000000000) &&
         isValidBoundedStringList(data.claimedGrantIds, 100, 48) &&
         data.schemaVersion is int &&
@@ -277,12 +287,15 @@ service cloud.firestore {
             (!('scientistKilledByTitan' in existing()) || incoming().scientistKilledByTitan >= existing().scientistKilledByTitan) &&
             (!('scientistKilledByTvman' in existing()) || incoming().scientistKilledByTvman >= existing().scientistKilledByTvman) &&
             (!('gman4KilledAny' in existing()) || incoming().gman4KilledAny >= existing().gman4KilledAny) &&
+            (!('scientistKilledAny' in existing()) || incoming().scientistKilledAny >= existing().scientistKilledAny) &&
+            (!('skullKilledAny' in existing()) || incoming().skullKilledAny >= existing().skullKilledAny) &&
             incoming().playtimeSeconds >= existing().playtimeSeconds &&
             (!existing().juggernautKilledByTvman || incoming().juggernautKilledByTvman) &&
             (!existing().tvmanAchievementUnlocked || incoming().tvmanAchievementUnlocked) &&
             (!existing().juggernautKilledByTitan || incoming().juggernautKilledByTitan) &&
             (!existing().titanAchievementUnlocked || incoming().titanAchievementUnlocked) &&
             (!('speakermanAchievementUnlocked' in existing()) || !existing().speakermanAchievementUnlocked || incoming().speakermanAchievementUnlocked) &&
+            (!('mafiaAchievementUnlocked' in existing()) || !existing().mafiaAchievementUnlocked || incoming().mafiaAchievementUnlocked) &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'linkedGameIds',
               'coins',
@@ -299,6 +312,9 @@ service cloud.firestore {
               'scientistKilledByTvman',
               'gman4KilledAny',
               'speakermanAchievementUnlocked',
+              'scientistKilledAny',
+              'skullKilledAny',
+              'mafiaAchievementUnlocked',
               'playtimeSeconds',
               'claimedGrantIds',
               'updatedAt'
@@ -323,6 +339,9 @@ service cloud.firestore {
               'scientistKilledByTvman',
               'gman4KilledAny',
               'speakermanAchievementUnlocked',
+              'scientistKilledAny',
+              'skullKilledAny',
+              'mafiaAchievementUnlocked',
               'playtimeSeconds',
               'claimedGrantIds',
               'updatedAt'

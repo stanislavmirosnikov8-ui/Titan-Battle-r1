@@ -50,6 +50,7 @@ const VALID_CHARACTER_IDS = new Set<CharacterId>([
   'clockman',
   'injured_titan',
   'injured_speakerman',
+  'mafia',
 ]);
 
 const VALID_BOSS_IDS = new Set<EnemyId>([

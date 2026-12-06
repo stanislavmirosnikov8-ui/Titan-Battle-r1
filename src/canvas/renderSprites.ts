@@ -40,6 +40,10 @@ export type AttackAnimKind =
   | 'clock_shurikens'
   | 'clock_time_skip'
   | 'clock_self_heal'
+  | 'mafia_punch'
+  | 'mafia_acid_shot'
+  | 'mafia_acid_spam'
+  | 'mafia_spin'
   | 'flame'
   | 'energy_block';
 
@@ -126,6 +130,9 @@ export interface SpriteRenderOptions {
   doomStunned?: boolean;
   doomRedPhase?: boolean;
   doomIntroSmoke?: number;
+  mafiaAcidSprayActive?: boolean;
+  mafiaLasersActive?: boolean;
+  mafiaSpinActive?: boolean;
 }
 
 function lobbyGagProgress(
@@ -1438,6 +1445,186 @@ function getHeroMetrics(charId: CharacterId, loaded: LoadedSprite, radius: numbe
   };
 }
 
+function getMafiaPoseParams(radius: number, opts: SpriteRenderOptions) {
+  const angle = opts.angle ?? 0;
+  const time = opts.time ?? 0;
+  const walkPhase = opts.walkPhase ?? 0;
+  const isMoving = opts.isMoving ?? false;
+  const attackSwing = opts.attackSwing ?? 0;
+  const attackKind = opts.attackKind ?? 'none';
+  const castAnim = opts.castAnim ?? 0;
+  const spinActive = Boolean(opts.mafiaSpinActive);
+  const sprayActive = Boolean(opts.mafiaAcidSprayActive);
+  const lasersActive = Boolean(opts.mafiaLasersActive);
+
+  // Matches trimmed dimensions of the uploaded Semi-Titan Mafia sprite (107x113)
+  const sw = 107;
+  const sh = 113;
+  const targetH = radius * 2.58;
+  const sc = targetH / sh;
+  const s = radius / 46;
+  const midX = 53.5;
+  const ox = -midX * sc;
+  const oy = -targetH * 0.5;
+
+  const facingLeft = spinActive ? Math.cos(time * 24) < 0 : Math.cos(angle) < 0;
+  const idleBreathe = Math.sin(time * 3.1) * 1.4 * s;
+  const idleBob = Math.sin(time * 2.6) * 1.8 * s;
+  const stepBounce = spinActive
+    ? 22 * s + Math.sin(time * 14) * 3.5 * s
+    : isMoving
+      ? Math.abs(Math.sin(walkPhase)) * 5.2 * s
+      : -idleBob;
+
+  const punchActive = attackKind === 'mafia_punch' && attackSwing > 0;
+  const punchProg = punchActive ? 1 - attackSwing : 0;
+  const punchSin = punchActive ? Math.sin(attackSwing * Math.PI) : 0;
+  const isFiringOrbs =
+    (attackKind === 'mafia_acid_shot' || attackKind === 'mafia_acid_spam') && castAnim > 0;
+  const recoil = isFiringOrbs
+    ? Math.sin(castAnim * Math.PI) * 7.5 * sc
+    : sprayActive
+      ? Math.sin(time * 32) * 2.0 * sc
+      : 0;
+
+  let bodyLean = isMoving ? 0.08 : 0.015 * Math.sin(time * 1.9);
+  if (spinActive) bodyLean = Math.sin(time * 24) * 0.14;
+  else if (punchActive) bodyLean = punchProg < 0.25 ? -0.1 * (punchProg / 0.25) : 0.2 * Math.sin(((punchProg - 0.25) / 0.75) * Math.PI);
+  else if (sprayActive || lasersActive) bodyLean = 0.06;
+
+  // Local aim angle relative to flipped facing (+X is forward, +Y is down)
+  const cosA = Math.cos(angle);
+  const sinA = Math.sin(angle);
+  const localAim = Math.atan2(sinA, facingLeft ? -cosA : cosA);
+  const clampedAim = Math.max(-0.95, Math.min(0.95, localAim));
+  // Resting arms in the sprite hang straight down (+PI/2), so subtracting PI/2 aligns barrels to clampedAim
+  const aimArmRot = clampedAim - Math.PI / 2 - bodyLean;
+
+  let leftArmRot = 0.04 + Math.sin(time * 2.2) * 0.03;
+  let rightArmRot = -0.04 - Math.sin(time * 2.2) * 0.03;
+  let leftThrustX = 0;
+  let leftThrustY = 0;
+  let rightThrustX = 0;
+  let rightThrustY = 0;
+
+  if (spinActive) {
+    leftArmRot = 1.28;
+    rightArmRot = -1.28;
+  } else if (sprayActive || isFiringOrbs) {
+    leftArmRot = aimArmRot - 0.03;
+    rightArmRot = aimArmRot + 0.03;
+    leftThrustX = -Math.cos(clampedAim - bodyLean) * recoil;
+    leftThrustY = -Math.sin(clampedAim - bodyLean) * recoil;
+    rightThrustX = -Math.cos(clampedAim - bodyLean) * recoil;
+    rightThrustY = -Math.sin(clampedAim - bodyLean) * recoil;
+  } else if (punchActive) {
+    if (punchProg < 0.25) {
+      const u = punchProg / 0.25;
+      rightArmRot = 0.85 * u;
+      leftArmRot = -0.35 * u;
+    } else {
+      const u = (punchProg - 0.25) / 0.75;
+      const thrust = 22 * sc * Math.sin(u * Math.PI);
+      rightArmRot = aimArmRot;
+      rightThrustX = Math.cos(clampedAim - bodyLean) * thrust;
+      rightThrustY = Math.sin(clampedAim - bodyLean) * thrust;
+      leftArmRot = 0.45 * (1 - u);
+    }
+  } else if (isMoving) {
+    leftArmRot = Math.sin(walkPhase) * 0.42;
+    rightArmRot = -Math.sin(walkPhase) * 0.42;
+  }
+
+  // Exact sprite pivot points in local canvas space
+  const backShoulder = { x: ox + 35 * sc, y: oy + 36 * sc + idleBreathe * 0.4 };
+  const frontShoulder = { x: ox + 71 * sc, y: oy + 36 * sc + idleBreathe * 0.4 };
+
+  const rotOffset = (dx: number, dy: number, rot: number) => {
+    const c = Math.cos(rot);
+    const sn = Math.sin(rot);
+    return { x: dx * c - dy * sn, y: dx * sn + dy * c };
+  };
+
+  // Green acid blaster nozzles in sprite: L=(15, 87), R=(91, 87); prong tips at y=96
+  const bNozOff = rotOffset((15 - 35) * sc, (87 - 36) * sc, leftArmRot);
+  const fNozOff = rotOffset((91 - 71) * sc, (87 - 36) * sc, rightArmRot);
+  const bTipOff = rotOffset((15 - 35) * sc, (96 - 36) * sc, leftArmRot);
+  const fTipOff = rotOffset((91 - 71) * sc, (96 - 36) * sc, rightArmRot);
+
+  const backNozzleLocal = {
+    x: backShoulder.x + leftThrustX + bNozOff.x,
+    y: backShoulder.y + leftThrustY + bNozOff.y,
+  };
+  const frontNozzleLocal = {
+    x: frontShoulder.x + rightThrustX + fNozOff.x,
+    y: frontShoulder.y + rightThrustY + fNozOff.y,
+  };
+  const backMuzzleLocal = {
+    x: backShoulder.x + leftThrustX + bTipOff.x,
+    y: backShoulder.y + leftThrustY + bTipOff.y,
+  };
+  const frontMuzzleLocal = {
+    x: frontShoulder.x + rightThrustX + fTipOff.x,
+    y: frontShoulder.y + rightThrustY + fTipOff.y,
+  };
+
+  // Upper mechanical shoulder laser claws: pivots at shoulder pads (26, 30) & (80, 30), yellow laser centers at (7, 12) & (99, 12)
+  const leftClawPivot = { x: ox + 26 * sc, y: oy + 30 * sc + idleBreathe * 0.45 };
+  const rightClawPivot = { x: ox + 80 * sc, y: oy + 30 * sc + idleBreathe * 0.45 };
+  const leftClawRot = lasersActive
+    ? Math.sin(time * 34) * 0.035 + clampedAim * 0.08
+    : Math.sin(time * 2.5) * 0.035;
+  const rightClawRot = lasersActive
+    ? -Math.sin(time * 34) * 0.035 + clampedAim * 0.08
+    : -Math.sin(time * 2.5) * 0.035;
+
+  const lWheelOff = rotOffset((7 - 26) * sc, (12 - 30) * sc, leftClawRot);
+  const rWheelOff = rotOffset((99 - 80) * sc, (12 - 30) * sc, rightClawRot);
+  const leftClawLocal = { x: leftClawPivot.x + lWheelOff.x, y: leftClawPivot.y + lWheelOff.y };
+  const rightClawLocal = { x: rightClawPivot.x + rWheelOff.x, y: rightClawPivot.y + rWheelOff.y };
+
+  const coreLocal = { x: ox + 53.5 * sc, y: oy + 49 * sc + idleBreathe * 0.4 };
+
+  return {
+    s,
+    sc,
+    sw,
+    sh,
+    ox,
+    oy,
+    idleBreathe,
+    facingLeft,
+    stepBounce,
+    bodyLean,
+    clampedAim,
+    punchSin,
+    recoil,
+    spinActive,
+    sprayActive,
+    lasersActive,
+    isFiringOrbs,
+    leftArmRot,
+    rightArmRot,
+    leftThrustX,
+    leftThrustY,
+    rightThrustX,
+    rightThrustY,
+    backShoulder,
+    frontShoulder,
+    backNozzleLocal,
+    frontNozzleLocal,
+    backMuzzleLocal,
+    frontMuzzleLocal,
+    leftClawPivot,
+    rightClawPivot,
+    leftClawRot,
+    rightClawRot,
+    leftClawLocal,
+    rightClawLocal,
+    coreLocal,
+  };
+}
+
 export function getHeroCoreWorldPos(
   charId: CharacterId,
   x: number,
@@ -1445,6 +1632,10 @@ export function getHeroCoreWorldPos(
   radius: number,
   opts: SpriteRenderOptions
 ): { x: number; y: number } {
+  if (charId === 'mafia') {
+    const mp = getMafiaPoseParams(radius, opts);
+    return toWorldPoint(x, y - mp.stepBounce, mp.facingLeft, mp.bodyLean, mp.coreLocal.x, mp.coreLocal.y);
+  }
   const pose = computeHeroPose(charId, {
     angle: opts.angle,
     time: opts.time,
@@ -1495,6 +1686,13 @@ export function getHeroHandWorldPositions(
   radius: number,
   opts: SpriteRenderOptions
 ): [{ x: number; y: number }, { x: number; y: number }] {
+  if (charId === 'mafia') {
+    const mp = getMafiaPoseParams(radius, opts);
+    return [
+      toWorldPoint(x, y - mp.stepBounce, mp.facingLeft, mp.bodyLean, mp.backMuzzleLocal.x, mp.backMuzzleLocal.y),
+      toWorldPoint(x, y - mp.stepBounce, mp.facingLeft, mp.bodyLean, mp.frontMuzzleLocal.x, mp.frontMuzzleLocal.y),
+    ];
+  }
   const pose = computeHeroPose(charId, {
     angle: opts.angle,
     time: opts.time,
@@ -1572,6 +1770,13 @@ export function getHeroLaserWorldOrigins(
   radius: number,
   opts: SpriteRenderOptions
 ): [{ x: number; y: number }, { x: number; y: number }] {
+  if (charId === 'mafia') {
+    const mp = getMafiaPoseParams(radius, opts);
+    return [
+      toWorldPoint(x, y - mp.stepBounce, mp.facingLeft, mp.bodyLean, mp.leftClawLocal.x, mp.leftClawLocal.y),
+      toWorldPoint(x, y - mp.stepBounce, mp.facingLeft, mp.bodyLean, mp.rightClawLocal.x, mp.rightClawLocal.y),
+    ];
+  }
   if (charId !== 'titan' && charId !== 'injured_titan') {
     return getHeroHandWorldPositions(charId, x, y, radius, opts);
   }
@@ -3560,6 +3765,228 @@ function drawArticulatedHero(
   }
 }
 
+function drawMafiaHeroSprite(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  radius: number,
+  opts: SpriteRenderOptions
+) {
+  const {
+    time,
+    walkPhase = 0,
+    isMoving = false,
+    hitFlash = 0,
+    shieldRatio = 0,
+    alphaOverride = 1,
+    hideShadow = false,
+    articulatedKnees = false,
+    scaleMultiplier = 1,
+  } = opts;
+  const effRadius = radius * scaleMultiplier;
+  const mp = getMafiaPoseParams(effRadius, opts);
+  const { s, sc, ox, oy, idleBreathe } = mp;
+  const loaded = getLoadedSprite('mafia');
+
+  ctx.save();
+  ctx.globalAlpha = alphaOverride;
+
+  // Ground shadow
+  if (alphaOverride > 0.7 && !hideShadow) {
+    const shadowScale = mp.spinActive ? 0.72 : 1 - mp.stepBounce * 0.015;
+    ctx.fillStyle = 'rgba(2, 6, 23, 0.55)';
+    ctx.beginPath();
+    ctx.ellipse(x, y + effRadius * 1.12, effRadius * 0.9 * shadowScale, effRadius * 0.32, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Acid spin 360° whirlwind vortex rings (matches Speakerman spin in toxic lime)
+  if (mp.spinActive && alphaOverride > 0.6) {
+    const spinAng = time * 21;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.globalCompositeOperation = 'lighter';
+    for (let ring = 0; ring < 2; ring++) {
+      const rRing = effRadius * (1.72 + ring * 0.4);
+      const aStart = spinAng + ring * 2.1;
+      ctx.strokeStyle = ring === 0 ? '#84cc16' : '#ecfccb';
+      ctx.globalAlpha = alphaOverride * (ring === 0 ? 0.72 : 0.9);
+      ctx.lineWidth = (ring === 0 ? 11 : 4.5) * s;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(0, -mp.stepBounce * 0.5, rRing, aStart, aStart + Math.PI * 1.35);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  ctx.translate(x, y - mp.stepBounce);
+  if (mp.facingLeft) ctx.scale(-1, 1);
+  ctx.rotate(mp.bodyLean);
+
+  // Horizontal turntable squash during 360° acid spin
+  if (mp.spinActive) {
+    const spinScaleX = Math.max(0.32, Math.abs(Math.cos(time * 24)));
+    ctx.scale(spinScaleX, 1);
+  }
+
+  if (loaded) {
+    ctx.imageSmoothingEnabled = false;
+    const sw = loaded.width;
+    const sh = loaded.height;
+    const scaleX = sw / 107;
+    const scaleY = sh / 113;
+
+    const blit = (
+      src: HTMLCanvasElement,
+      rx: number,
+      ry: number,
+      rw: number,
+      rh: number,
+      dx: number,
+      dy: number,
+      dw: number,
+      dh: number
+    ) => {
+      const sx = Math.max(0, Math.min(sw - 1, Math.round(rx * scaleX)));
+      const sy = Math.max(0, Math.min(sh - 1, Math.round(ry * scaleY)));
+      const cw = Math.max(1, Math.min(sw - sx, Math.round(rw * scaleX)));
+      const ch = Math.max(1, Math.min(sh - sy, Math.round(rh * scaleY)));
+      ctx.drawImage(src, sx, sy, cw, ch, dx, dy, dw, dh);
+    };
+
+    const drawLeg = (src: HTMLCanvasElement, isRight: boolean, hipAngle: number, kneeBend: number) => {
+      const rx = isRight ? 54 : 36;
+      const rw = isRight ? 17 : 18;
+      const hipPx = ox + (rx + rw * 0.5) * sc;
+      const hipPy = oy + 70 * sc;
+      ctx.save();
+      ctx.translate(hipPx, hipPy);
+      ctx.rotate(hipAngle);
+      if (articulatedKnees && Math.abs(kneeBend) > 0.02) {
+        const thighH = 21;
+        const shinH = 43 - thighH;
+        blit(src, rx, 70, rw, thighH + 1, -(rw * 0.5) * sc, 0, rw * sc, (thighH + 1) * sc);
+        ctx.translate(0, thighH * sc);
+        ctx.rotate(kneeBend);
+        blit(src, rx, 70 + thighH, rw, shinH, -(rw * 0.5) * sc, 0, rw * sc, shinH * sc);
+      } else {
+        blit(src, rx, 70, rw, 43, -(rw * 0.5) * sc, 0, rw * sc, 43 * sc);
+      }
+      ctx.restore();
+    };
+
+    const legSwing = mp.spinActive ? 0.16 : isMoving ? Math.sin(walkPhase) * 0.46 : 0;
+    const leftKnee = isMoving ? Math.max(0, -Math.cos(walkPhase)) * 0.48 : 0;
+    const rightKnee = isMoving ? Math.max(0, Math.cos(walkPhase)) * 0.48 : 0;
+    const breatheScaleY = 1 + Math.sin(time * 3.1) * 0.02;
+    const headTilt = mp.spinActive ? 0 : mp.clampedAim * 0.13 + Math.sin(time * 2.1) * 0.02;
+
+    const renderRig = (src: HTMLCanvasElement) => {
+      // 1. Back (left) arm + forearm acid cannon (wide lower slice starts at y=46 to include top cannon prongs)
+      ctx.save();
+      ctx.translate(mp.backShoulder.x + mp.leftThrustX, mp.backShoulder.y + mp.leftThrustY);
+      ctx.rotate(mp.leftArmRot);
+      blit(src, 18, 31, 18, 15, (18 - 35) * sc, (31 - 36) * sc, 18 * sc, 15 * sc);
+      blit(src, 0, 46, 36, 56, (0 - 35) * sc, (46 - 36) * sc, 36 * sc, 56 * sc);
+      ctx.restore();
+
+      // 2. Legs (cleanly below waist seam y=70, inside x=36..70 away from dangling acid cannons)
+      drawLeg(src, false, -legSwing, leftKnee);
+      drawLeg(src, true, legSwing, rightKnee);
+
+      // 3. Torso (x=36..70, y=29..70) with subtle vertical breathing anchored at waist
+      ctx.save();
+      ctx.translate(ox + 53.5 * sc, oy + 70 * sc);
+      ctx.scale(1, breatheScaleY);
+      blit(src, 36, 29, 35, 42, (36 - 53.5) * sc, (29 - 70) * sc, 35 * sc, 42 * sc);
+      ctx.restore();
+
+      // 4. Head (x=39..67, y=0..26) — single unbroken slice above transparent neck gap y=27..28
+      ctx.save();
+      ctx.translate(ox + 53.5 * sc, oy + 26 * sc + idleBreathe * 0.55);
+      ctx.rotate(headTilt);
+      blit(src, 39, 0, 29, 27, (39 - 53.5) * sc, (0 - 26) * sc, 29 * sc, 27 * sc);
+      ctx.restore();
+
+      // 5. Front (right) arm + forearm acid cannon
+      ctx.save();
+      ctx.translate(mp.frontShoulder.x + mp.rightThrustX, mp.frontShoulder.y + mp.rightThrustY);
+      ctx.rotate(mp.rightArmRot);
+      blit(src, 71, 31, 18, 15, (71 - 71) * sc, (31 - 36) * sc, 18 * sc, 15 * sc);
+      blit(src, 71, 46, 36, 56, (71 - 71) * sc, (46 - 36) * sc, 36 * sc, 56 * sc);
+      ctx.restore();
+
+      // 6. Upper shoulder mechanical claws + yellow laser wheels (pauldrons cover shoulder pivots)
+      ctx.save();
+      ctx.translate(mp.leftClawPivot.x, mp.leftClawPivot.y);
+      ctx.rotate(mp.leftClawRot);
+      blit(src, 0, 0, 36, 31, (0 - 26) * sc, (0 - 30) * sc, 36 * sc, 31 * sc);
+      blit(src, 10, 31, 9, 3, (10 - 26) * sc, (31 - 30) * sc, 9 * sc, 3 * sc);
+      ctx.restore();
+
+      ctx.save();
+      ctx.translate(mp.rightClawPivot.x, mp.rightClawPivot.y);
+      ctx.rotate(mp.rightClawRot);
+      blit(src, 71, 0, 36, 31, (71 - 80) * sc, (0 - 30) * sc, 36 * sc, 31 * sc);
+      blit(src, 88, 31, 9, 3, (88 - 80) * sc, (31 - 30) * sc, 9 * sc, 3 * sc);
+      ctx.restore();
+    };
+
+    renderRig(loaded.canvas);
+
+    // Hit flash overlay matching exact articulated silhouette
+    if (hitFlash > 0.02) {
+      ctx.save();
+      ctx.globalAlpha = alphaOverride * Math.min(0.85, hitFlash * 0.85);
+      renderRig(loaded.flashCanvas);
+      ctx.restore();
+    }
+
+    // Glowing lime nozzle flares on both forearm acid blasters
+    const acidGlow = mp.sprayActive || mp.spinActive || mp.isFiringOrbs ? 0.85 : 0.22;
+    drawFastGlow(ctx, mp.backNozzleLocal.x, mp.backNozzleLocal.y, (mp.sprayActive ? 17 : 10) * s, '#84cc16', acidGlow);
+    drawFastGlow(ctx, mp.frontNozzleLocal.x, mp.frontNozzleLocal.y, (mp.sprayActive ? 17 : 10) * s, '#a3e635', acidGlow);
+
+    // Glowing yellow flares on both upper shoulder claw laser wheels
+    if (mp.lasersActive) {
+      const pulse = 0.85 + Math.sin(time * 28) * 0.15;
+      drawFastGlow(ctx, mp.leftClawLocal.x, mp.leftClawLocal.y, 20 * s * pulse, '#facc15', 0.92);
+      drawFastGlow(ctx, mp.rightClawLocal.x, mp.rightClawLocal.y, 20 * s * pulse, '#facc15', 0.92);
+      drawStarFlare(ctx, mp.leftClawLocal.x, mp.leftClawLocal.y, 13 * s * pulse, '#fef9c3', 0.9);
+      drawStarFlare(ctx, mp.rightClawLocal.x, mp.rightClawLocal.y, 13 * s * pulse, '#fef9c3', 0.9);
+    } else {
+      drawFastGlow(ctx, mp.leftClawLocal.x, mp.leftClawLocal.y, 10 * s, '#facc15', 0.22);
+      drawFastGlow(ctx, mp.rightClawLocal.x, mp.rightClawLocal.y, 10 * s, '#facc15', 0.22);
+    }
+  } else {
+    // Lightweight fallback while PNG loads
+    ctx.fillStyle = hitFlash > 0 ? '#ffffff' : '#b4b4b4';
+    ctx.fillRect(-effRadius * 0.42, -effRadius * 0.45, effRadius * 0.84, effRadius * 0.9);
+    ctx.beginPath();
+    ctx.arc(0, -effRadius * 0.78, effRadius * 0.28, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#84cc16';
+    ctx.fillRect(-effRadius * 0.78, effRadius * 0.28, effRadius * 0.22, effRadius * 0.12);
+    ctx.fillRect(effRadius * 0.56, effRadius * 0.28, effRadius * 0.22, effRadius * 0.12);
+  }
+
+  ctx.restore();
+
+  // Energy shield bubble if active
+  if (shieldRatio > 0.01 && alphaOverride > 0.7) {
+    ctx.save();
+    ctx.strokeStyle = `rgba(163, 230, 53, ${0.45 + shieldRatio * 0.4})`;
+    ctx.fillStyle = `rgba(132, 204, 22, ${0.08 + shieldRatio * 0.1})`;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(x, y - 6 * s, effRadius * 1.38, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
 export function drawHeroSprite(
   ctx: CanvasRenderingContext2D,
   charId: CharacterId,
@@ -3568,6 +3995,10 @@ export function drawHeroSprite(
   radius: number,
   opts: SpriteRenderOptions
 ) {
+  if (charId === 'mafia') {
+    drawMafiaHeroSprite(ctx, x, y, radius, opts);
+    return;
+  }
   const {
     angle,
     time,

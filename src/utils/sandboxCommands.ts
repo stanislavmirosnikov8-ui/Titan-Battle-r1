@@ -145,6 +145,14 @@ const CHARACTER_ALIASES: Record<string, CharacterId> = {
   'титан клок мен': 'clockman',
   'клок титан': 'clockman',
   'часовщик': 'clockman',
+
+  mafia: 'mafia',
+  'semi titan mafia': 'mafia',
+  'mafia toilet': 'mafia',
+  'mafia mutant': 'mafia',
+  'мафия': 'mafia',
+  'полутитан мафия': 'mafia',
+  'семи титан мафия': 'mafia',
 };
 
 const ENEMY_ALIASES: Record<string, EnemyId> = {

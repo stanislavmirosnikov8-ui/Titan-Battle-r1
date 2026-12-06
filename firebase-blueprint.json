@@ -74,6 +74,18 @@
           "type": "boolean",
           "description": "Whether the Перегруженный Спикер achievement is completed or skipped (unlocks purchase of Injured Overloaded Upgrade Titan Speaker Man)."
         },
+        "scientistKilledAny": {
+          "type": "integer",
+          "description": "Number of Scientist Toilet victories as any character for The Mafia achievement (2 target)."
+        },
+        "skullKilledAny": {
+          "type": "integer",
+          "description": "Number of Skull Toilet victories as any character for The Mafia achievement (5 target)."
+        },
+        "mafiaAchievementUnlocked": {
+          "type": "boolean",
+          "description": "Whether The Mafia achievement is completed (unlocks Semi-Titan Mafia)."
+        },
         "playtimeSeconds": {
           "type": "integer",
           "description": "Cumulative active playtime in seconds (3600 unlocks Titan Clock Man)."
@@ -114,6 +126,9 @@
         "scientistKilledByTvman",
         "gman4KilledAny",
         "speakermanAchievementUnlocked",
+        "scientistKilledAny",
+        "skullKilledAny",
+        "mafiaAchievementUnlocked",
         "playtimeSeconds",
         "claimedGrantIds",
         "schemaVersion",

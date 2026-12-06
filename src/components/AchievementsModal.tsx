@@ -11,12 +11,17 @@ import {
   loadScientistKilledByTvman,
   loadGman4KilledAny,
   isInjuredSpeakermanAchievementUnlocked,
+  loadScientistKilledAny,
+  loadSkullKilledAny,
+  isMafiaAchievementUnlocked,
+  loadUnlockedChars,
 } from '../utils/userProfile';
 
 interface AchievementsModalProps {
   isOpen: boolean;
   userId: string;
   coins?: number;
+  unlockedChars?: Record<string, boolean>;
   onSkipInjuredSpeakermanQuest?: () => void;
   onClose: () => void;
 }
@@ -25,6 +30,7 @@ export const AchievementsModal: React.FC<AchievementsModalProps> = ({
   isOpen,
   userId,
   coins = 0,
+  unlockedChars,
   onSkipInjuredSpeakermanQuest,
   onClose,
 }) => {
@@ -49,6 +55,11 @@ export const AchievementsModal: React.FC<AchievementsModalProps> = ({
   const speakerDmgPercent = Math.min(100, (speakerDamage / 10000) * 100);
   const speakerUnlocked = isInjuredSpeakermanAchievementUnlocked(userId);
   const canSkipSpeakerQuest = coins >= 15000;
+
+  const hasExecutioner = Boolean((unlockedChars ?? loadUnlockedChars(userId)).executioner);
+  const scientistAny = Math.min(2, loadScientistKilledAny(userId));
+  const skullAny = Math.min(5, loadSkullKilledAny(userId));
+  const mafiaUnlocked = isMafiaAchievementUnlocked(userId, hasExecutioner);
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
@@ -269,6 +280,75 @@ export const AchievementsModal: React.FC<AchievementsModalProps> = ({
 
             <div className="mt-3 pt-2 border-t border-slate-800 text-[11px] text-rose-300 font-medium">
               Награда: открывает Injured Overloaded Upgrade Titan Speaker Man (17500 🪙)
+            </div>
+          </div>
+
+          {/* The Mafia Achievement */}
+          <div className="bg-slate-950 border-2 border-lime-600/80 p-3.5 mb-4 text-left clip-chamfer-sm">
+            <div className="flex items-center justify-between mb-2">
+              <span className="font-display text-sm font-bold text-lime-300">
+                The Mafia
+              </span>
+              <span
+                className={`text-xs font-display px-2 py-0.5 clip-chamfer-sm font-black ${
+                  mafiaUnlocked
+                    ? 'bg-emerald-500/20 border border-emerald-400 text-emerald-300'
+                    : 'bg-amber-500/20 border border-amber-400 text-amber-300'
+                }`}
+              >
+                {mafiaUnlocked ? '✅ ПОЛУЧЕНО' : '🔒 НЕ ПОЛУЧЕНО'}
+              </span>
+            </div>
+
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs text-slate-300">
+                  1. Иметь Semi-Titan Executioner
+                </span>
+                <span
+                  className={`shrink-0 text-[11px] font-mono-num font-bold px-2 py-0.5 border ${
+                    hasExecutioner
+                      ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-300'
+                      : 'bg-slate-800 border-slate-600 text-slate-400'
+                  }`}
+                >
+                  {hasExecutioner ? '1 / 1 ✅' : '0 / 1'}
+                </span>
+              </div>
+
+              <div className="pt-2 border-t border-slate-800 flex items-center justify-between gap-2">
+                <span className="text-xs text-slate-300">
+                  2. Убить Scientist Toilet на любом персонаже
+                </span>
+                <span
+                  className={`shrink-0 text-[11px] font-mono-num font-bold px-2 py-0.5 border ${
+                    scientistAny >= 2
+                      ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-300'
+                      : 'bg-slate-800 border-slate-600 text-slate-400'
+                  }`}
+                >
+                  {scientistAny >= 2 ? '2 / 2 ✅' : `${scientistAny} / 2`}
+                </span>
+              </div>
+
+              <div className="pt-2 border-t border-slate-800 flex items-center justify-between gap-2">
+                <span className="text-xs text-slate-300">
+                  3. Убить Skull Toilet на любом персонаже
+                </span>
+                <span
+                  className={`shrink-0 text-[11px] font-mono-num font-bold px-2 py-0.5 border ${
+                    skullAny >= 5
+                      ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-300'
+                      : 'bg-slate-800 border-slate-600 text-slate-400'
+                  }`}
+                >
+                  {skullAny >= 5 ? '5 / 5 ✅' : `${skullAny} / 5`}
+                </span>
+              </div>
+            </div>
+
+            <div className="mt-3 pt-2 border-t border-slate-800 text-[11px] text-lime-300 font-medium">
+              Награда: открывает Semi-Titan Mafia (бесплатно!)
             </div>
           </div>
 

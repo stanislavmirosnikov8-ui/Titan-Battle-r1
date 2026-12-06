@@ -13,6 +13,9 @@ import {
   loadScientistKilledByTvman,
   loadGman4KilledAny,
   loadSpeakermanDamage,
+  loadScientistKilledAny,
+  loadSkullKilledAny,
+  isMafiaAchievementUnlocked,
 } from '../utils/userProfile';
 
 interface PreviewCanvasProps {
@@ -538,6 +541,34 @@ export const SelectionModal: React.FC<SelectionModalProps> = ({
                     );
                   })()}
 
+                  {char.id === 'mafia' && !isUnlocked && (() => {
+                    const uid = userProfile?.id ?? 'guest';
+                    const hasExec = Boolean(unlockedChars['executioner']);
+                    const sciAny = Math.min(2, loadScientistKilledAny(uid));
+                    const skullAny = Math.min(5, loadSkullKilledAny(uid));
+                    return (
+                      <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="bg-lime-950/35 border border-lime-500/45 px-2 py-1.5 text-[10px] space-y-1"
+                      >
+                        <div className="flex items-center justify-between gap-1 text-lime-300 font-display font-bold">
+                          <span className="truncate">🏆 Достижение «The Mafia»</span>
+                        </div>
+                        <div className="grid grid-cols-1 gap-0.5 text-[9.5px] font-mono-num text-slate-300">
+                          <span className={hasExec ? 'text-emerald-300' : ''}>
+                            • Semi-Titan Executioner: {hasExec ? '1/1 ✅' : '0/1'}
+                          </span>
+                          <span className={sciAny >= 2 ? 'text-emerald-300' : ''}>
+                            • Scientist Toilet: {sciAny >= 2 ? '2/2 ✅' : `${sciAny}/2`}
+                          </span>
+                          <span className={skullAny >= 5 ? 'text-emerald-300' : ''}>
+                            • Skull Toilet: {skullAny >= 5 ? '5/5 ✅' : `${skullAny}/5`}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
                   {isUnlocked ? (
                     <button
                       type="button"
@@ -550,6 +581,28 @@ export const SelectionModal: React.FC<SelectionModalProps> = ({
                     >
                       ▶ ИГРАТЬ
                     </button>
+                  ) : char.id === 'mafia' ? (
+                    (() => {
+                      const uid = userProfile?.id ?? 'guest';
+                      const mafiaDone = isMafiaAchievementUnlocked(uid, Boolean(unlockedChars['executioner']));
+                      return (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (mafiaDone) onUnlockChar('mafia');
+                          }}
+                          disabled={!mafiaDone}
+                          className={`arcade-btn w-full py-1.5 font-display text-xs tracking-wider uppercase flex items-center justify-center gap-1.5 ${
+                            mafiaDone
+                              ? 'bg-lime-400 hover:bg-lime-300 text-slate-950 cursor-pointer'
+                              : 'bg-slate-800 border border-slate-600 text-slate-400 cursor-not-allowed'
+                          }`}
+                        >
+                          {mafiaDone ? '🏆 ПОЛУЧИТЬ (БЕСПЛАТНО)' : '🔒 ЗА ДОСТИЖЕНИЕ'}
+                        </button>
+                      );
+                    })()
                   ) : (
                     <button
                       type="button"

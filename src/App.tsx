@@ -70,6 +70,10 @@ import {
   addGman4KilledAny,
   isInjuredSpeakermanAchievementUnlocked,
   unlockInjuredSpeakermanAchievement,
+  addScientistKilledAny,
+  addSkullKilledAny,
+  isMafiaAchievementUnlocked,
+  unlockMafiaAchievement,
   SaveAllCloudsResult,
   UserProfile,
 } from './utils/userProfile';
@@ -284,6 +288,9 @@ export default function App() {
         scientistKilledByTvman: snapshot.scientistKilledByTvman || 0,
         gman4KilledAny: snapshot.gman4KilledAny || 0,
         speakermanAchievementUnlocked: Boolean(snapshot.speakermanAchievementUnlocked),
+        scientistKilledAny: snapshot.scientistKilledAny || 0,
+        skullKilledAny: snapshot.skullKilledAny || 0,
+        mafiaAchievementUnlocked: Boolean(snapshot.mafiaAchievementUnlocked),
         playtimeSeconds: snapshot.playtimeSeconds || 0,
         claimedGrantIds: snapshot.claimedGrantIds || [],
       });
@@ -371,21 +378,38 @@ export default function App() {
     const charDef = CHARACTERS[charId];
     if (!charDef || unlockedChars[charId]) return;
     if (charId === 'injured_speakerman' && !isInjuredSpeakermanAchievementUnlocked(userProfile.id)) return;
+    if (charId === 'mafia' && !isMafiaAchievementUnlocked(userProfile.id, Boolean(unlockedChars['executioner']))) return;
     const price = charDef.coinPrice ?? 0;
     if (coins >= price) {
       if (charId === 'clockman') {
         sfxRef.current.init();
         sfxRef.current.clockmanSfx();
       }
+      const willUnlockMafia =
+        !unlockedChars.mafia &&
+        (charId === 'mafia' ||
+          (charId === 'executioner' && isMafiaAchievementUnlocked(userProfile.id, true)));
+      if (willUnlockMafia) {
+        unlockMafiaAchievement(userProfile.id);
+      }
       setCoins((prev) => {
         const next = Math.max(0, prev - price);
         setUnlockedChars((prevUnlocked) => {
           const nextUnlocked = { ...prevUnlocked, [charId]: true };
+          let mafiaAchieved = Boolean(prevUnlocked.mafia);
+          if (
+            charId === 'mafia' ||
+            (charId === 'executioner' && isMafiaAchievementUnlocked(userProfile.id, true))
+          ) {
+            nextUnlocked.mafia = true;
+            mafiaAchieved = true;
+          }
           const snapshot = buildLocalProfileSnapshot(userProfile.id);
           saveProfileEverywhere(userProfile.id, {
             ...snapshot,
             coins: next,
             unlockedChars: nextUnlocked,
+            mafiaAchievementUnlocked: Boolean(snapshot.mafiaAchievementUnlocked) || mafiaAchieved,
             updatedAt: Date.now(),
           });
           scheduleFirestoreAutoSave();
@@ -393,6 +417,10 @@ export default function App() {
         });
         return next;
       });
+      if (willUnlockMafia) {
+        setGrantBanner('🏆 Достижение «The Mafia» выполнено! Semi-Titan Mafia разблокирован!');
+        setTimeout(() => setGrantBanner(null), 6500);
+      }
     }
   }, [coins, userProfile.id, unlockedChars, scheduleFirestoreAutoSave]);
 
@@ -698,6 +726,37 @@ export default function App() {
             const updatedSnapshot = buildLocalProfileSnapshot(userProfile.id);
             saveProfileEverywhere(userProfile.id, {
               ...updatedSnapshot,
+              updatedAt: Date.now(),
+            });
+            setHasUnsavedChanges(true);
+          }
+
+          // "The Mafia" achievement: Executioner owned + Scientist x2 + Skull x5 (any character)
+          if (result.outcome === 'VICTORY' && (result.enemyId === 'scientist' || result.enemyId === 'skull')) {
+            const currentUnlocked = loadUnlockedChars(userProfile.id);
+            const hasExec = Boolean(currentUnlocked.executioner);
+            const wasMafiaUnlocked = isMafiaAchievementUnlocked(userProfile.id, hasExec) && Boolean(currentUnlocked.mafia);
+            if (result.enemyId === 'scientist') {
+              addScientistKilledAny(userProfile.id, 1);
+            } else if (result.enemyId === 'skull') {
+              addSkullKilledAny(userProfile.id, 1);
+            }
+            const nowMafiaUnlocked = isMafiaAchievementUnlocked(userProfile.id, hasExec);
+            if (nowMafiaUnlocked) {
+              unlockMafiaAchievement(userProfile.id);
+              setUnlockedChars((prev) => (prev.mafia ? prev : { ...prev, mafia: true }));
+              if (!wasMafiaUnlocked) {
+                setGrantBanner('🏆 Достижение «The Mafia» выполнено! Semi-Titan Mafia разблокирован!');
+                setTimeout(() => setGrantBanner(null), 6500);
+              }
+            }
+            const updatedSnapshot = buildLocalProfileSnapshot(userProfile.id);
+            saveProfileEverywhere(userProfile.id, {
+              ...updatedSnapshot,
+              unlockedChars: nowMafiaUnlocked
+                ? { ...updatedSnapshot.unlockedChars, mafia: true }
+                : updatedSnapshot.unlockedChars,
+              mafiaAchievementUnlocked: Boolean(updatedSnapshot.mafiaAchievementUnlocked) || nowMafiaUnlocked,
               updatedAt: Date.now(),
             });
             setHasUnsavedChanges(true);
@@ -1243,10 +1302,22 @@ export default function App() {
       gman4KilledAny: Math.max(currentSnapshot.gman4KilledAny || 0, parsed.gman4KilledAny || 0),
       speakermanAchievementUnlocked:
         Boolean(currentSnapshot.speakermanAchievementUnlocked) || Boolean(parsed.speakermanAchievementUnlocked),
+      scientistKilledAny: Math.max(currentSnapshot.scientistKilledAny || 0, parsed.scientistKilledAny || 0),
+      skullKilledAny: Math.max(currentSnapshot.skullKilledAny || 0, parsed.skullKilledAny || 0),
+      mafiaAchievementUnlocked:
+        Boolean(currentSnapshot.mafiaAchievementUnlocked) ||
+        Boolean(parsed.mafiaAchievementUnlocked) ||
+        (Boolean(mergedUnlocked.executioner) &&
+          Math.max(currentSnapshot.scientistKilledAny || 0, parsed.scientistKilledAny || 0) >= 2 &&
+          Math.max(currentSnapshot.skullKilledAny || 0, parsed.skullKilledAny || 0) >= 5),
       playtimeSeconds: Math.max(currentSnapshot.playtimeSeconds || 0, parsed.playtimeSeconds || 0),
       claimedGrantIds: currentSnapshot.claimedGrantIds,
       updatedAt: Date.now(),
     };
+    if (mergedProfile.mafiaAchievementUnlocked) {
+      mergedProfile.unlockedChars.mafia = true;
+      unlockMafiaAchievement(userProfile.id);
+    }
 
     await saveProfileEverywhere(userProfile.id, mergedProfile, true);
     setCoins(mergedProfile.coins);
@@ -1735,6 +1806,7 @@ export default function App() {
         isOpen={achievementsOpen}
         userId={userProfile.id}
         coins={coins}
+        unlockedChars={unlockedChars}
         onSkipInjuredSpeakermanQuest={handleSkipInjuredSpeakermanQuest}
         onClose={() => setAchievementsOpen(false)}
       />

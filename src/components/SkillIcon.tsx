@@ -779,6 +779,88 @@ export const SkillIcon: React.FC<SkillIconProps> = ({
           </svg>
         );
 
+      case 'mafia_punch':
+        // Semi-Titan Mafia: armored toxic-knuckle brass fist
+        return (
+          <svg viewBox="0 0 32 32" className={className} style={glowStyle} fill="none">
+            <rect x="6" y="10" width="14" height="13" rx="2.5" fill="#1e293b" stroke="#84cc16" strokeWidth="1.6" />
+            <rect x="9" y="12" width="11" height="4" rx="1" fill="#365314" stroke="#facc15" strokeWidth="1.2" />
+            <path d="M10 19h8M20 12l5-2-1 6 3 2-5 3-2-1" stroke="#a3e635" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+            <circle cx="24" cy="16" r="2" fill="#ecfccb" />
+          </svg>
+        );
+
+      case 'mafia_acid_spray':
+        // Semi-Titan Mafia: pressurized twin acid spray mist cone
+        return (
+          <svg viewBox="0 0 32 32" className={className} style={glowStyle} fill="none">
+            <rect x="3" y="12" width="7" height="8" rx="1.5" fill="#1e293b" stroke="#84cc16" strokeWidth="1.5" />
+            <path d="M10 14l17-7v18l-17-7v-4z" fill="#4d7c0f" fillOpacity="0.45" stroke="#a3e635" strokeWidth="1.3" strokeDasharray="3 2" />
+            <circle cx="15" cy="16" r="1.6" fill="#d9f99d" />
+            <circle cx="20" cy="12" r="1.8" fill="#bef264" />
+            <circle cx="21" cy="20" r="1.6" fill="#84cc16" />
+            <circle cx="25" cy="16" r="2.1" fill="#ecfccb" />
+            <circle cx="26" cy="9" r="1.2" fill="#a3e635" />
+            <circle cx="26" cy="23" r="1.2" fill="#a3e635" />
+          </svg>
+        );
+
+      case 'mafia_acid_shot':
+        // Semi-Titan Mafia: dual green acid orbs + bubbling acid puddle
+        return (
+          <svg viewBox="0 0 32 32" className={className} style={glowStyle} fill="none">
+            <ellipse cx="16" cy="25" rx="11" ry="3.2" fill="#365314" stroke="#84cc16" strokeWidth="1.3" />
+            <circle cx="10.5" cy="12" r="5" fill="#4d7c0f" stroke="#a3e635" strokeWidth="1.7" />
+            <circle cx="10.5" cy="12" r="2" fill="#ecfccb" />
+            <circle cx="21.5" cy="14" r="5" fill="#4d7c0f" stroke="#a3e635" strokeWidth="1.7" />
+            <circle cx="21.5" cy="14" r="2" fill="#ecfccb" />
+            <circle cx="14" cy="24.5" r="1.2" fill="#d9f99d" />
+            <circle cx="20" cy="25" r="1" fill="#bef264" />
+          </svg>
+        );
+
+      case 'mafia_acid_spam':
+        // Semi-Titan Mafia: 6-orb rapid acid barrage
+        return (
+          <svg viewBox="0 0 32 32" className={className} style={glowStyle} fill="none">
+            <circle cx="8" cy="10" r="3.2" fill="#3f6212" stroke="#84cc16" strokeWidth="1.4" />
+            <circle cx="16" cy="8.5" r="3.2" fill="#4d7c0f" stroke="#a3e635" strokeWidth="1.4" />
+            <circle cx="24" cy="10" r="3.4" fill="#65a30d" stroke="#d9f99d" strokeWidth="1.5" />
+            <circle cx="8" cy="21" r="3.2" fill="#3f6212" stroke="#84cc16" strokeWidth="1.4" />
+            <circle cx="16" cy="22.5" r="3.2" fill="#4d7c0f" stroke="#a3e635" strokeWidth="1.4" />
+            <circle cx="24" cy="21" r="3.4" fill="#65a30d" stroke="#d9f99d" strokeWidth="1.5" />
+            <circle cx="24" cy="10" r="1.2" fill="#f7fee7" />
+            <circle cx="24" cy="21" r="1.2" fill="#f7fee7" />
+            <path d="M4 15.5h23" stroke="#a3e635" strokeWidth="1.2" strokeDasharray="2 3" opacity="0.7" />
+          </svg>
+        );
+
+      case 'mafia_lasers':
+        // Semi-Titan Mafia: twin yellow claw lasers
+        return (
+          <svg viewBox="0 0 32 32" className={className} style={glowStyle} fill="none">
+            <path d="M3 10l4-3 3 3-3 3-4-3zM3 22l4-3 3 3-3 3-4-3z" fill="#1e293b" stroke="#facc15" strokeWidth="1.4" />
+            <path d="M10 10L28 14M10 22L28 18" stroke="#eab308" strokeWidth="3.2" strokeLinecap="round" opacity="0.65" />
+            <path d="M10 10L28 14M10 22L28 18" stroke="#fef9c3" strokeWidth="1.4" strokeLinecap="round" />
+            <circle cx="27.5" cy="16" r="3.2" fill="#facc15" />
+            <circle cx="27.5" cy="16" r="1.4" fill="#ffffff" />
+          </svg>
+        );
+
+      case 'mafia_spin':
+        // Semi-Titan Mafia: 360° toxic acid orb cyclone
+        return (
+          <svg viewBox="0 0 32 32" className={className} style={glowStyle} fill="none">
+            <circle cx="16" cy="16" r="10.5" stroke="#84cc16" strokeWidth="1.6" strokeDasharray="4 3" />
+            <circle cx="16" cy="16" r="4" fill="#365314" stroke="#d9f99d" strokeWidth="1.4" />
+            <circle cx="16" cy="5.5" r="2.2" fill="#a3e635" />
+            <circle cx="26.5" cy="16" r="2.2" fill="#a3e635" />
+            <circle cx="16" cy="26.5" r="2.2" fill="#a3e635" />
+            <circle cx="5.5" cy="16" r="2.2" fill="#a3e635" />
+            <path d="M9.5 9.5l3 3M22.5 9.5l-3 3M22.5 22.5l-3-3M9.5 22.5l3-3" stroke="#bef264" strokeWidth="1.5" strokeLinecap="round" />
+          </svg>
+        );
+
       default:
         // Graceful fallback: high-contrast emoji if no SVG match
         return <span className="text-base sm:text-lg leading-none">{fallbackEmoji ?? '⚔️'}</span>;

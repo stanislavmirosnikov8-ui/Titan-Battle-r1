@@ -248,6 +248,34 @@ export const BottomHud: React.FC<BottomHudProps> = ({
             )}
           </div>
         )}
+        {charId === 'mafia' &&
+          (hud.mafiaAcidSprayActive ||
+            hud.mafiaLasersActive ||
+            (hud.mafiaSpinRemaining ?? 0) > 0 ||
+            (hud.enemyAcidStacks ?? 0) > 0) && (
+            <div className="flex flex-wrap justify-end gap-1">
+              {hud.mafiaAcidSprayActive && (
+                <div className="px-2 py-0.5 bg-lime-500/25 border border-lime-400/85 text-[10px] font-display font-bold text-lime-200 tracking-wide uppercase">
+                  ☣️ Спрей ВКЛ (70/с)
+                </div>
+              )}
+              {hud.mafiaLasersActive && (
+                <div className="px-2 py-0.5 bg-yellow-500/25 border border-yellow-400/85 text-[10px] font-display font-bold text-yellow-200 tracking-wide uppercase">
+                  ⚡ Лазеры ВКЛ (7/0.1с)
+                </div>
+              )}
+              {(hud.mafiaSpinRemaining ?? 0) > 0 && (
+                <div className="px-2 py-0.5 bg-lime-600/30 border border-lime-300/90 text-[10px] font-display font-bold text-lime-100 tracking-wide uppercase">
+                  🌀 Спин: {(hud.mafiaSpinRemaining ?? 0).toFixed(1)}с
+                </div>
+              )}
+              {(hud.enemyAcidStacks ?? 0) > 0 && (
+                <div className="px-2 py-0.5 bg-emerald-950/90 border border-lime-400/80 text-[10px] font-mono-num font-bold text-lime-300 tracking-wide uppercase">
+                  🧪 Кислота ×{hud.enemyAcidStacks} (-{hud.enemyAcidStacks}/с)
+                </div>
+              )}
+            </div>
+          )}
         <div className="flex flex-wrap justify-end gap-1 sm:gap-1.5">
           {skills.map((skill, idx) => {
             const cd = hud.cooldowns[idx] ?? 0;
@@ -279,12 +307,20 @@ export const BottomHud: React.FC<BottomHudProps> = ({
             const isClockTimeStopActive = charId === 'clockman' && idx === 1 && (hud.clockmanTimeStopRemaining ?? 0) > 0;
             const isExecEnergyBlockToggleOn =
               charId === 'executioner' && idx === 5 && Boolean(hud.execEnergyBlockActive);
+            const isMafiaSprayToggleOn =
+              charId === 'mafia' && idx === 1 && Boolean(hud.mafiaAcidSprayActive);
+            const isMafiaLasersToggleOn =
+              charId === 'mafia' && idx === 4 && Boolean(hud.mafiaLasersActive);
+            const isMafiaSpinActive =
+              charId === 'mafia' && idx === 5 && (hud.mafiaSpinRemaining ?? 0) > 0;
             const isToggleActive =
               isSpeakerCoreToggleOn ||
               isInjuredSpeakerCoreToggleOn ||
               isInjuredTitanLaserToggleOn ||
               isInjuredAbsorbToggleOn ||
-              isExecEnergyBlockToggleOn;
+              isExecEnergyBlockToggleOn ||
+              isMafiaSprayToggleOn ||
+              isMafiaLasersToggleOn;
             const isJetpackRestricted =
               (charId === 'speakerman' && Boolean(hud.speakermanJetpackActive) && idx !== 2 && idx !== 4) ||
               (charId === 'executioner' && Boolean(hud.execEnergyBlockActive) && idx !== 5) ||
@@ -336,11 +372,15 @@ export const BottomHud: React.FC<BottomHudProps> = ({
                             : '#c084fc'
                           : isTvmanAbsorbActive
                             ? '#4ade80'
-                            : isClockTimeStopActive
-                              ? '#cbd5e1'
-                              : isDisabled
-                                ? '#334155'
-                                : accentColor,
+                            : isMafiaSprayToggleOn || isMafiaSpinActive
+                              ? '#a3e635'
+                              : isMafiaLasersToggleOn
+                                ? '#facc15'
+                                : isClockTimeStopActive
+                                  ? '#cbd5e1'
+                                  : isDisabled
+                                    ? '#334155'
+                                    : accentColor,
                 }}
                 className={`skill-btn clip-chamfer-sm relative overflow-hidden transition-transform active:scale-95 ${
                   isEightSkills
@@ -369,11 +409,15 @@ export const BottomHud: React.FC<BottomHudProps> = ({
                             : 'ring-2 ring-purple-400/60 animate-pulse'
                           : isTvmanAbsorbActive
                             ? 'ring-2 ring-emerald-400/60 animate-pulse'
-                            : isClockTimeStopActive
-                              ? 'ring-2 ring-slate-300/60 animate-pulse'
-                              : isDisabled
-                                ? 'opacity-65 cursor-not-allowed'
-                                : 'hover:brightness-125'
+                            : isMafiaSprayToggleOn || isMafiaSpinActive
+                              ? 'ring-2 ring-lime-400/75 animate-pulse'
+                              : isMafiaLasersToggleOn
+                                ? 'ring-2 ring-yellow-400/75 animate-pulse'
+                                : isClockTimeStopActive
+                                  ? 'ring-2 ring-slate-300/60 animate-pulse'
+                                  : isDisabled
+                                    ? 'opacity-65 cursor-not-allowed'
+                                    : 'hover:brightness-125'
                 }`}
               >
                 {/* Tactical Corner Keycap Badge */}
@@ -405,7 +449,8 @@ export const BottomHud: React.FC<BottomHudProps> = ({
                       isToggleActive ||
                       isInjuredSpeakerChannelActive ||
                       isClockTimeStopActive ||
-                      isTvmanAbsorbActive
+                      isTvmanAbsorbActive ||
+                      isMafiaSpinActive
                     }
                   />
                 </div>
@@ -425,15 +470,19 @@ export const BottomHud: React.FC<BottomHudProps> = ({
                       ? 'Сломана'
                       : isInjuredHasOrb
                         ? 'БРОСИТЬ'
-                        : isToggleActive
-                          ? 'ВЫКЛ'
-                          : isTvmanAbsorbActive || isInjuredSpeakerChannelActive
-                            ? 'АКТИВ'
-                            : onCooldown
-                              ? `${cd.toFixed(1)}с`
-                              : isJetpackRestricted
-                                ? 'Блок'
-                                : skill.shortLabel}
+                        : isMafiaSprayToggleOn || isMafiaLasersToggleOn
+                          ? 'ВКЛ'
+                          : isToggleActive
+                            ? 'ВЫКЛ'
+                            : isMafiaSpinActive
+                              ? `${(hud.mafiaSpinRemaining ?? 0).toFixed(1)}с`
+                              : isTvmanAbsorbActive || isInjuredSpeakerChannelActive
+                                ? 'АКТИВ'
+                                : onCooldown
+                                  ? `${cd.toFixed(1)}с`
+                                  : isJetpackRestricted
+                                    ? 'Блок'
+                                    : skill.shortLabel}
                 </span>
               </button>
             );

@@ -84,6 +84,7 @@ const UNIT_DISPLAY_NAMES: Record<string, string> = {
   injured_titan: 'Injured Titan Camera Man',
   injured_speakerman: 'Injured Overloaded Upgrade Titan Speaker Man',
   clockman: 'Titan Clock Man',
+  mafia: 'Semi-Titan Mafia',
 };
 
 const UNIT_ALIASES: Record<string, string> = {
@@ -207,6 +208,15 @@ const UNIT_ALIASES: Record<string, string> = {
   'титан клок мен': 'clockman',
   'клок титан': 'clockman',
   'часовщик': 'clockman',
+
+  mafia: 'mafia',
+  'semi titan mafia': 'mafia',
+  'mafia toilet': 'mafia',
+  'mafia mutant': 'mafia',
+  'semi-titan mafia': 'mafia',
+  'мафия': 'mafia',
+  'полутитан мафия': 'mafia',
+  'семи титан мафия': 'mafia',
 };
 
 function resolveUnitId(rawName: string): string | null {
@@ -1413,6 +1423,8 @@ async function startServer() {
       const scientistKilledByTitan = clampServerInt(p.scientistKilledByTitan, 1_000_000);
       const scientistKilledByTvman = clampServerInt(p.scientistKilledByTvman, 1_000_000);
       const gman4KilledAny = clampServerInt(p.gman4KilledAny, 1_000_000);
+      const scientistKilledAny = clampServerInt(p.scientistKilledAny, 1_000_000);
+      const skullKilledAny = clampServerInt(p.skullKilledAny, 1_000_000);
       const claimedGrantIds = sanitizeGrantIds(p.claimedGrantIds).sort();
       const customNickname =
         typeof p.customNickname === 'string' && p.customNickname.trim()
@@ -1436,6 +1448,9 @@ async function startServer() {
         scientistKilledByTvman,
         gman4KilledAny,
         speakermanAchievementUnlocked: Boolean(p.speakermanAchievementUnlocked),
+        scientistKilledAny,
+        skullKilledAny,
+        mafiaAchievementUnlocked: Boolean(p.mafiaAchievementUnlocked),
         playtimeSeconds,
         claimedGrantIds,
         updatedAt: clampServerInt(p.updatedAt, Number.MAX_SAFE_INTEGER),
@@ -1589,6 +1604,22 @@ async function startServer() {
             clampServerInt(cur?.gman4KilledAny, 1_000_000),
             clampServerInt(inc.gman4KilledAny, 1_000_000)
           );
+          const mergedSciAny = Math.max(
+            clampServerInt(cur?.scientistKilledAny, 1_000_000),
+            clampServerInt(inc.scientistKilledAny, 1_000_000)
+          );
+          const mergedSkullAny = Math.max(
+            clampServerInt(cur?.skullKilledAny, 1_000_000),
+            clampServerInt(inc.skullKilledAny, 1_000_000)
+          );
+          const mergedMafiaAch = Boolean(
+            cur?.mafiaAchievementUnlocked ||
+              inc.mafiaAchievementUnlocked ||
+              (mergedUnlocked.executioner && mergedSciAny >= 2 && mergedSkullAny >= 5)
+          );
+          if (mergedMafiaAch) {
+            mergedUnlocked.mafia = true;
+          }
           const mergedClaimed = sanitizeGrantIds([
             ...sanitizeGrantIds(cur?.claimedGrantIds),
             ...sanitizeGrantIds(inc.claimedGrantIds),
@@ -1636,6 +1667,9 @@ async function startServer() {
                 inc.speakermanAchievementUnlocked ||
                 (mergedSciTitan >= 2 && mergedSciTv >= 5 && mergedGman4Any >= 5 && mergedSpeakerDmg >= 10000)
             ),
+            scientistKilledAny: mergedSciAny,
+            skullKilledAny: mergedSkullAny,
+            mafiaAchievementUnlocked: mergedMafiaAch,
             playtimeSeconds: mergedPlaytime,
             claimedGrantIds: mergedClaimed,
             updatedAt: Math.max(curUpdated, incUpdated),
@@ -1655,6 +1689,8 @@ async function startServer() {
               nextProfile.scientistKilledByTitan !== clampServerInt(cur.scientistKilledByTitan, 1_000_000) ||
               nextProfile.scientistKilledByTvman !== clampServerInt(cur.scientistKilledByTvman, 1_000_000) ||
               nextProfile.gman4KilledAny !== clampServerInt(cur.gman4KilledAny, 1_000_000) ||
+              nextProfile.scientistKilledAny !== clampServerInt(cur.scientistKilledAny, 1_000_000) ||
+              nextProfile.skullKilledAny !== clampServerInt(cur.skullKilledAny, 1_000_000) ||
               Object.keys(nextProfile.unlockedChars).length !== Object.keys(curUnlocked).length ||
               nextProfile.claimedGrantIds.length !== sanitizeGrantIds(cur.claimedGrantIds).length ||
               nextProfile.customNickname !== curNick ||
@@ -1662,7 +1698,8 @@ async function startServer() {
               nextProfile.tvmanAchievementUnlocked !== Boolean(cur.tvmanAchievementUnlocked) ||
               nextProfile.juggernautKilledByTitan !== Boolean(cur.juggernautKilledByTitan) ||
               nextProfile.titanAchievementUnlocked !== Boolean(cur.titanAchievementUnlocked) ||
-              nextProfile.speakermanAchievementUnlocked !== Boolean(cur.speakermanAchievementUnlocked);
+              nextProfile.speakermanAchievementUnlocked !== Boolean(cur.speakermanAchievementUnlocked) ||
+              nextProfile.mafiaAchievementUnlocked !== Boolean(cur.mafiaAchievementUnlocked);
             if (changed) {
               profiles[uid] = nextProfile;
               updatedPlayers++;
@@ -1786,6 +1823,9 @@ async function startServer() {
       scientistKilledByTvman: 0,
       gman4KilledAny: 0,
       speakermanAchievementUnlocked: false,
+      scientistKilledAny: 0,
+      skullKilledAny: 0,
+      mafiaAchievementUnlocked: false,
       playtimeSeconds: 0,
       claimedGrantIds: [],
       updatedAt: 0,
@@ -1873,6 +1913,9 @@ async function startServer() {
       scientistKilledByTvman: 0,
       gman4KilledAny: 0,
       speakermanAchievementUnlocked: false,
+      scientistKilledAny: 0,
+      skullKilledAny: 0,
+      mafiaAchievementUnlocked: false,
       playtimeSeconds: 0,
       claimedGrantIds: [],
       updatedAt: 0,
@@ -1949,6 +1992,14 @@ async function startServer() {
         nextGman4KilledAny >= 5 &&
         nextSpeakermanDamage >= 10000)
     );
+    const nextScientistKilledAny = Math.max(
+      clampServerInt(existing.scientistKilledAny, 1_000_000),
+      clampServerInt(incoming.scientistKilledAny, 1_000_000)
+    );
+    const nextSkullKilledAny = Math.max(
+      clampServerInt(existing.skullKilledAny, 1_000_000),
+      clampServerInt(incoming.skullKilledAny, 1_000_000)
+    );
 
     const mergedUnlocked: Record<string, boolean> = {
       videotaper: true,
@@ -1966,6 +2017,14 @@ async function startServer() {
     }
     if (nextPlaytimeSeconds >= 3600) {
       mergedUnlocked.clockman = true;
+    }
+    const nextMafiaAchievement = Boolean(
+      existing.mafiaAchievementUnlocked ||
+      incoming.mafiaAchievementUnlocked ||
+      (mergedUnlocked.executioner && nextScientistKilledAny >= 2 && nextSkullKilledAny >= 5)
+    );
+    if (nextMafiaAchievement) {
+      mergedUnlocked.mafia = true;
     }
 
     const mergedClaimedIds = sanitizeGrantIds([
@@ -2002,6 +2061,9 @@ async function startServer() {
       scientistKilledByTvman: nextScientistKilledByTvman,
       gman4KilledAny: nextGman4KilledAny,
       speakermanAchievementUnlocked: nextSpeakermanAchievement,
+      scientistKilledAny: nextScientistKilledAny,
+      skullKilledAny: nextSkullKilledAny,
+      mafiaAchievementUnlocked: nextMafiaAchievement,
       playtimeSeconds: nextPlaytimeSeconds,
       claimedGrantIds: mergedClaimedIds,
       updatedAt: Math.max(existingUpdatedAt, incomingUpdatedAt),

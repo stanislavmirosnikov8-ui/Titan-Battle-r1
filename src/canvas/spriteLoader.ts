@@ -45,6 +45,7 @@ const SPRITE_URLS: Partial<Record<SpriteKey, string>> = {
   titan_hammer: './assets/aistudio/____________322_20261203094315_83f74e9c.png',
   pcman: './assets/aistudio/____________298_20261202164816_3c069115.png',
   executioner: './assets/aistudio/5226559700260824303_e6e96c16.jpg',
+  mafia: './assets/aistudio/____________333_20261206164710_8ddee131.png',
   exec_coil: './assets/aistudio/5224577654458099744_e5c1bb63.jpg',
   exec_scythe_cross: './assets/aistudio/5224577654458099742_90cd27e2.jpg',
   exec_scythe_blade: './assets/aistudio/5226559700260824304_8e5a3402.jpg',
