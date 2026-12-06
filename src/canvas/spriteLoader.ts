@@ -61,7 +61,7 @@ const SPRITE_URLS: Partial<Record<SpriteKey, string>> = {
   clockman: './assets/aistudio/photo_2026-12-04_20-30-29_17338a66.jpg',
   clockman_shuriken: './assets/aistudio/photo_2026-12-04_20-30-25_0b25b9d4.jpg',
   injured_titan: './assets/aistudio/____________327_20261204234126_78babee8.png',
-  injured_speakerman: './assets/aistudio/image_45d27b4c.png',
+  injured_speakerman: './assets/aistudio/____________329_20261205143833_71703124.png',
   sandbox_dummy: './assets/aistudio/photo_2026-12-04_21-57-24_c0850eab.jpg',
 };
 
@@ -81,7 +81,7 @@ const BLACK_BG_KEYS = new Set<SpriteKey>([
 ]);
 
 // Sprites on solid black backgrounds with luminous red additive glow & JPEG ringing
-const BLACK_GLOW_KEYS = new Set<SpriteKey>(['injured_speakerman']);
+const BLACK_GLOW_KEYS = new Set<SpriteKey>([]);
 
 const cache = new Map<string, LoadedSprite>();
 const listeners = new Set<() => void>();
@@ -257,7 +257,8 @@ function buildTintCanvas(source: HTMLCanvasElement, fillStyle: string): HTMLCanv
 
 function processImageToSprite(
   img: HTMLImageElement,
-  bgMode: 'white' | 'black' | 'black_glow' | 'none'
+  bgMode: 'white' | 'black' | 'black_glow' | 'none',
+  id?: SpriteKey
 ): LoadedSprite {
   const w = img.naturalWidth || img.width;
   const h = img.naturalHeight || img.height;
@@ -597,7 +598,10 @@ function processImageToSprite(
     origHeight: h,
     trimX: minX,
     trimY: minY,
-    bounds: detectBounds(trimmed, bgMode === 'black_glow' ? 140 : 20),
+    bounds: detectBounds(
+      trimmed,
+      bgMode === 'black_glow' || id === 'injured_speakerman' ? 140 : 20
+    ),
   };
 }
 
@@ -605,7 +609,6 @@ const SPRITE_FALLBACKS: Partial<Record<SpriteKey, SpriteKey[]>> = {
   injured_titan: ['titan_battle', 'titan'],
   titan_battle: ['titan'],
   injured_tvman: ['tvman'],
-  injured_speakerman: ['speakerman'],
   gman4_old: ['gman4'],
   astroufo_broken: ['astroufo'],
 };
@@ -668,7 +671,7 @@ function startSpriteAttempt(id: SpriteKey, attempt: number) {
             : isJpg
               ? 'white'
               : 'none';
-        cache.set(id, processImageToSprite(img, bgMode));
+        cache.set(id, processImageToSprite(img, bgMode, id));
         failedAt.delete(id);
         hadFailed.delete(id);
         notifyListeners();

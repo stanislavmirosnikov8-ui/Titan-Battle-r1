@@ -2268,7 +2268,7 @@ function drawArticulatedHero(
       const rightSpkTailX = Math.round(sw * 0.775);
       const rightSpkBotY = Math.round(sh * 0.40);
       const bracketX = Math.max(torsoRightX + 1, Math.round(sw * 0.655));
-      const bracketTopY = Math.round(sh * 0.31);
+      const bracketTopY = Math.round(sh * 0.25);
       ctx.drawImage(
         imgCanvas,
         rightSpkStart,
@@ -2983,17 +2983,51 @@ function drawArticulatedHero(
   ctx.translate(0, headBobY);
   ctx.rotate(headTilt);
 
-  ctx.drawImage(
-    imgCanvas,
-    headSrcX,
-    0,
-    headSrcW,
-    headSrcH,
-    ox + headSrcX * scale,
-    -headSrcH * scale,
-    headSrcW * scale,
-    headSrcH * scale
-  );
+  if (charId === 'injured_speakerman') {
+    const splitY = Math.min(headSrcH, Math.round(sh * 0.226));
+    const dx0 = ox + headSrcX * scale;
+    const dx1 = ox + headSrcEnd * scale;
+    const nx0 = ox + torsoLeftX * scale;
+    const nx1 = ox + (torsoRightX + 1) * scale;
+    const dyTop = -headSrcH * scale;
+    const dyMid = (splitY - headSrcH) * scale;
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(dx0, dyTop);
+    ctx.lineTo(dx1, dyTop);
+    ctx.lineTo(dx1, dyMid);
+    ctx.lineTo(nx1, dyMid);
+    ctx.lineTo(nx1, 0);
+    ctx.lineTo(nx0, 0);
+    ctx.lineTo(nx0, dyMid);
+    ctx.lineTo(dx0, dyMid);
+    ctx.closePath();
+    ctx.clip();
+    ctx.drawImage(
+      imgCanvas,
+      headSrcX,
+      0,
+      headSrcW,
+      headSrcH,
+      dx0,
+      dyTop,
+      headSrcW * scale,
+      headSrcH * scale
+    );
+    ctx.restore();
+  } else {
+    ctx.drawImage(
+      imgCanvas,
+      headSrcX,
+      0,
+      headSrcW,
+      headSrcH,
+      ox + headSrcX * scale,
+      -headSrcH * scale,
+      headSrcW * scale,
+      headSrcH * scale
+    );
+  }
 
   // Injured Upgrade Titan TV Man: top Detainer-style purple head claw (absorption vortex & captured orb)
   if (charId === 'injured_tvman') {
