@@ -37,7 +37,7 @@ export const TopHud: React.FC<TopHudProps> = ({
 
   return (
     <div
-      className={`top-hud-root pointer-events-none fixed top-0 left-0 right-0 z-10 flex flex-row items-center justify-between bg-gradient-to-b from-slate-950/90 via-slate-950/30 to-transparent ${
+      className={`top-hud-root pointer-events-none fixed top-0 left-0 right-0 z-10 flex flex-row items-start justify-between bg-gradient-to-b from-slate-950/90 via-slate-950/30 to-transparent ${
         isCompact
           ? 'px-2 py-0.5 gap-1'
           : 'px-1.5 py-1 sm:px-3 sm:py-1.5 gap-1 sm:gap-2.5'
@@ -92,6 +92,32 @@ export const TopHud: React.FC<TopHudProps> = ({
                 style={{ width: `${shieldPct}%` }}
               />
             </div>
+          </div>
+        )}
+
+        {hud.isCoop && hud.coopTeammates && hud.coopTeammates.length > 0 && (
+          <div className="mt-1 pt-0.5 border-t border-slate-800 space-y-0.5">
+            {hud.coopTeammates.map((tm) => {
+              const pct = tm.maxHp > 0 ? Math.max(0, Math.min(100, (tm.hp / tm.maxHp) * 100)) : 0;
+              return (
+                <div key={tm.id} className={tm.alive ? '' : 'opacity-45'}>
+                  <div className="flex justify-between items-center text-[7px] md:text-[8.5px] leading-none mb-[1px] gap-1">
+                    <span className={`font-display truncate ${tm.alive ? 'text-cyan-200' : 'text-rose-400 line-through'}`}>
+                      {tm.isHost ? '👑 ' : ''}{tm.name}
+                    </span>
+                    <span className="font-mono-num text-slate-300 shrink-0">
+                      {tm.alive ? tm.hp : '💀'}
+                    </span>
+                  </div>
+                  <div className="w-full h-[3px] bg-slate-900">
+                    <div
+                      className={`h-full transition-all duration-150 ${tm.alive ? 'bg-cyan-400' : 'bg-rose-600'}`}
+                      style={{ width: `${tm.alive ? pct : 0}%` }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
           </div>
         )}
       </div>
@@ -235,6 +261,16 @@ export const TopHud: React.FC<TopHudProps> = ({
               style={{ width: `${bossPct}%` }}
             />
           </div>
+          {hud.isCoop && (
+            <div className="flex justify-between items-center mt-0.5 text-[7px] md:text-[8.5px] font-mono-num leading-none text-amber-200/90">
+              <span>👥 {hud.coopAliveCount ?? 1}/{hud.coopTotalCount ?? 1}</span>
+              {(hud.coopBossMult ?? 1) > 1 && (
+                <span className="text-rose-300 font-bold">
+                  ×{(hud.coopBossMult ?? 1) % 1 === 0 ? (hud.coopBossMult ?? 1).toFixed(0) : (hud.coopBossMult ?? 1).toFixed(1)}
+                </span>
+              )}
+            </div>
+          )}
         </div>
       )}
     </div>

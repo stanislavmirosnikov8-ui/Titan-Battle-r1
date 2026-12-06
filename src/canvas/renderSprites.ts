@@ -117,6 +117,15 @@ export interface SpriteRenderOptions {
   injuredHeldOrb?: { color: string; coreColor: string } | null;
   clockTimeStopActive?: boolean;
   clockSelfHealActive?: boolean;
+  doomSwordGlow?: number;
+  doomSwordThrown?: boolean;
+  doomSwordSlashAnim?: number;
+  doomSlamProgress?: number;
+  doomBlasterAnim?: number;
+  doomCoreShotAnim?: number;
+  doomStunned?: boolean;
+  doomRedPhase?: boolean;
+  doomIntroSmoke?: number;
 }
 
 function lobbyGagProgress(
@@ -4157,7 +4166,7 @@ export function drawEnemySprite(
 
   let tilt = Math.sin(time * 2.5) * 0.025;
   if (astroFall > 0) tilt = astroFall * 1.38;
-  else if (juggStunned) tilt = Math.sin(time * 5.2) * 0.08 + 0.08;
+  else if (juggStunned || opts.doomStunned) tilt = Math.sin(time * 6.5) * 0.09 + 0.07;
   else if (juggMegaDashActive) tilt = 0.32;
   else if (chargeTelegraph > 0) tilt = -0.18 * chargeTelegraph;
   else if (juggRamWindup > 0) tilt = -0.2 * juggRamWindup;
@@ -5631,6 +5640,387 @@ export function drawEnemySprite(
     return;
   }
 
+  if (enemyId === 'watchman' && loaded) {
+    const swordGlow = Math.max(0, Math.min(1, opts.doomSwordGlow ?? 0));
+    const swordThrown = Boolean(opts.doomSwordThrown);
+    const slashAnim = Math.max(0, Math.min(1, opts.doomSwordSlashAnim ?? 0));
+    const slamProg = Math.max(0, Math.min(1, opts.doomSlamProgress ?? 0));
+    const blasterAnim = Math.max(0, Math.min(1, opts.doomBlasterAnim ?? 0));
+    const coreShotAnim = Math.max(0, Math.min(1, opts.doomCoreShotAnim ?? 0));
+    const doomStunned = Boolean(opts.doomStunned);
+    const doomRedPhase = Boolean(opts.doomRedPhase);
+
+    const { width: sw, height: sh } = loaded;
+    const imgCanvas = hitFlash > 0 ? loaded.flashCanvas : loaded.canvas;
+    const targetH = radius * 2.58;
+    const scale = targetH / sh;
+    const drawH = targetH;
+
+    // Exact pixel-verified anatomical ratios for Watch Man Of Doom (120x115 trimmed)
+    const wmTorsoL = Math.round(sw * 0.342);
+    const wmTorsoR = Math.round(sw * 0.625);
+    const wmCenterX = Math.round(sw * 0.475);
+    const wmNeckY = Math.round(sh * 0.258);
+    const wmWaistY = Math.round(sh * 0.635);
+    const ox = -wmCenterX * scale;
+    const oy = -drawH / 2;
+
+    if (alphaOverride > 0.55) {
+      if (doomRedPhase) {
+        drawFastGlow(ctx, 0, -radius * 0.1, radius * 1.65, '#ef4444', alphaOverride * (0.34 + Math.sin(time * 14) * 0.1));
+      } else if (doomStunned) {
+        drawFastGlow(ctx, 0, -radius * 0.1, radius * 1.48, '#38bdf8', alphaOverride * (0.36 + Math.sin(time * 18) * 0.12));
+      } else {
+        drawFastGlow(ctx, 0, -radius * 0.08, radius * 1.32, '#f97316', alphaOverride * 0.18);
+      }
+    }
+
+    ctx.imageSmoothingEnabled = false;
+
+    const breathe = 1 + Math.sin(time * 2.4) * 0.022;
+    const breatheY = Math.sin(time * 2.4) * 2.2;
+    const wingWave = doomStunned
+      ? Math.sin(time * 18) * 0.08
+      : doomRedPhase
+        ? 0.16 + Math.sin(time * 9) * 0.06
+        : Math.sin(time * 2.8) * 0.06;
+
+    // 1. Rear Upper Shoulder Astro Claw-Wings (cleanly separated at empty cols 0.305 & 0.66)
+    const leftWingEnd = Math.round(sw * 0.308);
+    const rightWingStart = Math.round(sw * 0.658);
+    const wingBotY = Math.round(sh * 0.295);
+
+    ctx.save();
+    ctx.translate(ox + wmTorsoL * scale, oy + wmNeckY * scale + breatheY * 0.5);
+    ctx.rotate(-wingWave);
+    ctx.drawImage(
+      imgCanvas,
+      0,
+      0,
+      leftWingEnd,
+      wingBotY,
+      -wmTorsoL * scale,
+      -wmNeckY * scale,
+      leftWingEnd * scale,
+      wingBotY * scale
+    );
+    ctx.restore();
+
+    ctx.save();
+    ctx.translate(ox + wmTorsoR * scale, oy + wmNeckY * scale + breatheY * 0.5);
+    ctx.rotate(wingWave);
+    ctx.drawImage(
+      imgCanvas,
+      rightWingStart,
+      0,
+      sw - rightWingStart,
+      wingBotY,
+      (rightWingStart - wmTorsoR) * scale,
+      -wmNeckY * scale,
+      (sw - rightWingStart) * scale,
+      wingBotY * scale
+    );
+    ctx.restore();
+
+    // Subtle orange claw-wing tip glow
+    if (alphaOverride > 0.6) {
+      const wGlow = doomRedPhase ? 0.45 : 0.22 + Math.sin(time * 5) * 0.07;
+      const wCol = doomRedPhase ? '#ef4444' : '#f97316';
+      drawFastGlow(ctx, ox + sw * 0.12 * scale, oy + sh * 0.12 * scale, radius * 0.26, wCol, alphaOverride * wGlow);
+      drawFastGlow(ctx, ox + sw * 0.88 * scale, oy + sh * 0.12 * scale, radius * 0.26, wCol, alphaOverride * wGlow);
+    }
+
+    // 2. Heavy Titan Legs
+    const legH = sh - wmWaistY;
+    const hipY = oy + wmWaistY * scale;
+    const legSwing = doomStunned ? 0 : isMoving ? Math.sin(walkPhase) * 0.34 : 0;
+    const legLiftL = isMoving && !doomStunned ? Math.max(0, Math.sin(walkPhase)) * 7 : 0;
+    const legLiftR = isMoving && !doomStunned ? Math.max(0, -Math.sin(walkPhase)) * 7 : 0;
+
+    const legLSrcX = wmTorsoL;
+    const legLSrcW = Math.max(2, wmCenterX + 1 - legLSrcX);
+    const legLPivotX = (wmTorsoL + wmCenterX) * 0.5;
+    ctx.save();
+    ctx.translate(ox + legLPivotX * scale, hipY - legLiftL);
+    ctx.rotate(legSwing);
+    ctx.drawImage(
+      imgCanvas,
+      legLSrcX,
+      wmWaistY,
+      legLSrcW,
+      legH,
+      (legLSrcX - legLPivotX) * scale,
+      -2,
+      legLSrcW * scale,
+      legH * scale + 2
+    );
+    ctx.restore();
+
+    const legRSrcX = Math.max(0, wmCenterX - 1);
+    const legRSrcEnd = Math.min(sw, wmTorsoR + 1);
+    const legRSrcW = Math.max(2, legRSrcEnd - legRSrcX);
+    const legRPivotX = (wmCenterX + wmTorsoR) * 0.5;
+    ctx.save();
+    ctx.translate(ox + legRPivotX * scale, hipY - legLiftR);
+    ctx.rotate(-legSwing);
+    ctx.drawImage(
+      imgCanvas,
+      legRSrcX,
+      wmWaistY,
+      legRSrcW,
+      legH,
+      (legRSrcX - legRPivotX) * scale,
+      -2,
+      legRSrcW * scale,
+      legH * scale + 2
+    );
+    ctx.restore();
+
+    // Compute Left Arm (Sword Arm) pose & grip coordinates
+    const armTopY = Math.round(sh * 0.285);
+    const shoulderSrcY = Math.round(sh * 0.33);
+    const shoulderY = oy + shoulderSrcY * scale + breatheY * 0.45;
+    const leftArmBotY = Math.round(sh * 0.67);
+    const leftArmH = Math.max(2, leftArmBotY - armTopY);
+
+    let leftArmAngle = isMoving ? Math.sin(walkPhase) * 0.28 : 0.06 + Math.sin(time * 2.1) * 0.04;
+    let swordBladeAngle = 0.78 + Math.sin(time * 2.1) * 0.05; // menacing low forward-ready angle
+    let swordInFront = false;
+
+    if (doomStunned) {
+      leftArmAngle = 0.25 + Math.sin(time * 16) * 0.08;
+      swordBladeAngle = 1.45 + Math.sin(time * 16) * 0.1;
+    } else if (slamProg > 0) {
+      // Full 2-second slow overhead-to-floor heavy sweep!
+      const easeDown = Math.pow(slamProg, 1.55);
+      leftArmAngle = -2.35 + easeDown * 2.15;
+      swordBladeAngle = -2.32 + easeDown * 2.94; // high behind head -> crashes to +0.62 at p=1.0
+      swordInFront = true;
+    } else if (slashAnim > 0) {
+      const p = 1 - slashAnim; // 0 -> 1 through slash
+      const cleave = Math.sin(Math.min(1, p * 1.15) * Math.PI);
+      leftArmAngle = -1.6 + p * 2.2;
+      swordBladeAngle = -1.75 + p * 2.85 - cleave * 0.15;
+      swordInFront = true;
+    } else if (swordThrown) {
+      leftArmAngle = -1.12;
+    } else if (doomRedPhase) {
+      leftArmAngle = 0.42 + Math.sin(time * 8) * 0.05;
+      swordBladeAngle = 1.15 + Math.sin(time * 8) * 0.05;
+    } else if (lobbyAnim) {
+      leftArmAngle = -0.22 + Math.sin(time * 2.6) * 0.09;
+      swordBladeAngle = -0.35 + Math.sin(time * 2.6) * 0.12;
+      swordInFront = true;
+    }
+
+    const leftPivX = ox + wmTorsoL * scale;
+    const leftHandRelX = (sw * 0.255 - wmTorsoL) * scale;
+    const leftHandRelY = (sh * 0.625 - shoulderSrcY) * scale;
+    const cosL = Math.cos(leftArmAngle);
+    const sinL = Math.sin(leftArmAngle);
+    const swordGripX = leftPivX + leftHandRelX * cosL - leftHandRelY * sinL;
+    const swordGripY = shoulderY + leftHandRelX * sinL + leftHandRelY * cosL;
+    const swordLen = lobbyAnim ? radius * 1.72 : radius * 2.38;
+
+    const renderSwordArm = () => {
+      ctx.save();
+      ctx.translate(leftPivX, shoulderY);
+      ctx.rotate(leftArmAngle);
+      ctx.drawImage(
+        imgCanvas,
+        0,
+        armTopY,
+        wmTorsoL,
+        leftArmH,
+        -wmTorsoL * scale,
+        (armTopY - shoulderSrcY) * scale,
+        wmTorsoL * scale,
+        leftArmH * scale
+      );
+      ctx.restore();
+    };
+
+    // 3. Left Arm (drawn behind torso when idle; in front during big swing/slam)
+    if (!swordInFront) {
+      renderSwordArm();
+      if (!swordThrown) {
+        drawWatchmanSword(ctx, swordGripX, swordGripY, swordLen, swordBladeAngle, swordGlow, alphaOverride);
+      }
+    }
+
+    // 4. Torso + Glowing Orange Astro Core + Broken Waist TV
+    const torsoW = Math.max(2, wmTorsoR - wmTorsoL + 1);
+    const torsoH = Math.max(2, wmWaistY - wmNeckY + 3);
+    ctx.save();
+    ctx.translate(0, oy + wmWaistY * scale);
+    ctx.scale(1, breathe);
+    ctx.drawImage(
+      imgCanvas,
+      wmTorsoL,
+      wmNeckY,
+      torsoW,
+      torsoH,
+      ox + wmTorsoL * scale,
+      -torsoH * scale + 2,
+      torsoW * scale,
+      torsoH * scale
+    );
+    ctx.restore();
+
+    // Glowing Orange Astro Core
+    const coreLocalX = ox + sw * 0.491 * scale;
+    const coreLocalY = oy + sh * 0.380 * scale + breatheY * 0.3;
+    if (alphaOverride > 0.55) {
+      const cPulse = 0.62 + Math.sin(time * 6.5) * 0.14 + coreShotAnim * 0.85;
+      const cCol = doomStunned ? '#38bdf8' : doomRedPhase ? '#ef4444' : '#f97316';
+      drawFastGlow(ctx, coreLocalX, coreLocalY, radius * (0.42 + coreShotAnim * 0.25), cCol, alphaOverride * Math.min(1, cPulse));
+      if (coreShotAnim > 0.15) {
+        drawStarFlare(ctx, coreLocalX, coreLocalY, radius * 0.46 * coreShotAnim, '#ffedd5', alphaOverride);
+      }
+    }
+
+    // Subtle broken waist TV glitch flicker
+    if (alphaOverride > 0.6 && Math.sin(time * 17) > 0.3) {
+      ctx.save();
+      ctx.globalAlpha = alphaOverride * 0.28;
+      ctx.fillStyle = doomRedPhase ? '#ef4444' : Math.sin(time * 29) > 0 ? '#a855f7' : '#22c55e';
+      ctx.fillRect(
+        ox + sw * 0.42 * scale,
+        oy + sh * 0.56 * scale,
+        sw * 0.14 * scale,
+        sh * 0.045 * scale
+      );
+      ctx.restore();
+    }
+
+    // 5. Head (cleanly isolated between empty cols 0.305..0.662)
+    const headSrcX = Math.round(sw * 0.305);
+    const headSrcEnd = Math.round(sw * 0.662);
+    const headSrcW = Math.max(2, headSrcEnd - headSrcX);
+    const headSrcH = wmNeckY;
+    const headTilt =
+      hitFlash > 0
+        ? -0.14
+        : doomStunned
+          ? Math.sin(time * 18) * 0.12 + 0.1
+          : slamProg > 0
+            ? -0.14 * (1 - slamProg) + 0.18 * slamProg
+            : Math.sin(time * 2.1) * 0.035;
+    ctx.save();
+    ctx.translate(0, oy + wmNeckY * scale + breatheY * 0.55);
+    ctx.rotate(headTilt);
+    ctx.drawImage(
+      imgCanvas,
+      headSrcX,
+      0,
+      headSrcW,
+      headSrcH,
+      ox + headSrcX * scale,
+      -headSrcH * scale,
+      headSrcW * scale,
+      headSrcH * scale
+    );
+    // Faint broken ear-TV purple spark glow
+    if (alphaOverride > 0.6) {
+      const earPulse = 0.2 + Math.abs(Math.sin(time * 9.5)) * 0.22;
+      drawFastGlow(
+        ctx,
+        ox + sw * 0.355 * scale,
+        -headSrcH * 0.52 * scale,
+        radius * 0.18,
+        doomRedPhase ? '#ef4444' : '#a855f7',
+        alphaOverride * earPulse
+      );
+    }
+    ctx.restore();
+
+    // 6. Right Arm (Astro Orange Blaster Arm)
+    const rightSplitY = Math.round(sh * 0.62);
+    const rightUpperH = Math.max(2, rightSplitY - armTopY);
+    const rightLowerBotY = Math.round(sh * 0.77);
+    const rightLowerH = Math.max(2, rightLowerBotY - rightSplitY);
+    const rightUpperSrcX = wmTorsoR;
+    const rightLowerSrcX = Math.min(sw - 2, wmTorsoR + 1);
+    const blasterWave = blasterAnim > 0 ? Math.sin(blasterAnim * Math.PI) : 0;
+
+    let rightArmAngle = isMoving ? -Math.sin(walkPhase) * 0.24 : -0.05 - Math.sin(time * 2.1) * 0.03;
+    let rightThrust = 0;
+    if (doomStunned) {
+      rightArmAngle = -0.25 - Math.sin(time * 16) * 0.07;
+    } else if (blasterAnim > 0) {
+      rightArmAngle = -1.25 * blasterWave - 0.18;
+      rightThrust = -10 * Math.max(0, blasterAnim - 0.35);
+    } else if (slamProg > 0) {
+      rightArmAngle = 0.28 + slamProg * 0.24;
+    } else if (doomRedPhase) {
+      rightArmAngle = -0.45 - Math.sin(time * 8) * 0.05;
+    }
+
+    ctx.save();
+    ctx.translate(ox + wmTorsoR * scale + rightThrust, shoulderY);
+    ctx.rotate(rightArmAngle);
+    ctx.drawImage(
+      imgCanvas,
+      rightUpperSrcX,
+      armTopY,
+      sw - rightUpperSrcX,
+      rightUpperH,
+      0,
+      (armTopY - shoulderSrcY) * scale,
+      (sw - rightUpperSrcX) * scale,
+      rightUpperH * scale
+    );
+    ctx.drawImage(
+      imgCanvas,
+      rightLowerSrcX,
+      rightSplitY,
+      sw - rightLowerSrcX,
+      rightLowerH,
+      (rightLowerSrcX - wmTorsoR) * scale,
+      (rightSplitY - shoulderSrcY) * scale,
+      (sw - rightLowerSrcX) * scale,
+      rightLowerH * scale
+    );
+    const muzzleX = (sw * 0.73 - wmTorsoR) * scale;
+    const muzzleY = (sh * 0.72 - shoulderSrcY) * scale;
+    if (blasterAnim > 0.08 && alphaOverride > 0.55) {
+      const mAmt = Math.max(0.45, blasterAnim);
+      drawFastGlow(ctx, muzzleX, muzzleY, radius * 0.55 * mAmt, '#f97316', alphaOverride * 0.95);
+      drawStarFlare(ctx, muzzleX, muzzleY, radius * 0.42 * mAmt, '#ffedd5', alphaOverride);
+    } else if (alphaOverride > 0.6) {
+      drawFastGlow(ctx, muzzleX, muzzleY - radius * 0.12, radius * 0.2, '#f97316', alphaOverride * 0.26);
+    }
+    ctx.restore();
+
+    // 7. Draw Sword Arm & Giant Glowing Sword IN FRONT during swing/slam/lobby!
+    if (swordInFront) {
+      renderSwordArm();
+      if (!swordThrown) {
+        drawWatchmanSword(ctx, swordGripX, swordGripY, swordLen, swordBladeAngle, swordGlow, alphaOverride);
+      }
+    }
+
+    // 8. Cyan Beam Stun electric arcs around boss
+    if (doomStunned && alphaOverride > 0.55) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
+      ctx.lineWidth = 3;
+      ctx.setLineDash([12, 8]);
+      ctx.beginPath();
+      ctx.arc(0, 0, radius * 1.18, time * 5, time * 5 + Math.PI * 1.6);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(224, 242, 254, 0.9)';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(0, 0, radius * 1.04, -time * 7, -time * 7 + Math.PI * 1.2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.restore();
+    return;
+  }
+
   ctx.fillStyle = hitFlash > 0 ? '#ffffff' : '#334155';
   ctx.fillRect(-radius * 0.6, -radius * 0.6, radius * 1.2, radius * 1.2);
   ctx.restore();
@@ -6087,6 +6477,373 @@ export function getJuggernautEmitterWorldPositions(
   return { eyes, cannon };
 }
 
+function drawWatchmanSword(
+  ctx: CanvasRenderingContext2D,
+  gripX: number,
+  gripY: number,
+  targetLen: number,
+  bladeAngle: number,
+  glow: number,
+  alpha = 1
+) {
+  const swordLoaded = getLoadedSprite('watchman_sword');
+  ctx.save();
+  ctx.translate(gripX, gripY);
+
+  if (swordLoaded) {
+    const sw = swordLoaded.width;
+    const sh = swordLoaded.height;
+    // Handle grip is in the TOP-RIGHT corner (0.84, 0.16); blade tip is at BOTTOM-LEFT (0.02, 0.98)
+    const srcGripX = sw * 0.84;
+    const srcGripY = sh * 0.16;
+    const srcTipX = sw * 0.02;
+    const srcTipY = sh * 0.98;
+    const dx = srcTipX - srcGripX;
+    const dy = srcTipY - srcGripY;
+    const nativeLen = Math.max(10, Math.hypot(dx, dy));
+    const nativeAngle = Math.atan2(dy, dx);
+    const sScale = targetLen / nativeLen;
+
+    // Additive fiery orange heat halo along the blade as glow smoothly rises 0 -> 1
+    if (glow > 0.03) {
+      ctx.save();
+      ctx.rotate(bladeAngle);
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = '#f97316';
+      ctx.globalAlpha = alpha * glow * 0.48;
+      ctx.lineWidth = targetLen * 0.22;
+      ctx.beginPath();
+      ctx.moveTo(targetLen * 0.24, 0);
+      ctx.lineTo(targetLen * 0.96, 0);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#fb923c';
+      ctx.globalAlpha = alpha * glow * 0.72;
+      ctx.lineWidth = targetLen * 0.1;
+      ctx.beginPath();
+      ctx.moveTo(targetLen * 0.26, 0);
+      ctx.lineTo(targetLen * 0.98, 0);
+      ctx.stroke();
+
+      if (glow > 0.35) {
+        ctx.strokeStyle = '#fef3c7';
+        ctx.globalAlpha = alpha * (glow - 0.35) * 0.9;
+        ctx.lineWidth = targetLen * 0.035;
+        ctx.beginPath();
+        ctx.moveTo(targetLen * 0.32, 0);
+        ctx.lineTo(targetLen * 0.99, 0);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    ctx.rotate(bladeAngle - nativeAngle);
+    ctx.imageSmoothingEnabled = false;
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(
+      swordLoaded.canvas,
+      -srcGripX * sScale,
+      -srcGripY * sScale,
+      sw * sScale,
+      sh * sScale
+    );
+
+    if (glow > 0.01 && swordLoaded.orangeCanvas) {
+      ctx.globalAlpha = alpha * Math.min(1, glow * 0.92);
+      ctx.drawImage(
+        swordLoaded.orangeCanvas,
+        -srcGripX * sScale,
+        -srcGripY * sScale,
+        sw * sScale,
+        sh * sScale
+      );
+      if (glow > 0.45) {
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = alpha * (glow - 0.45) * 0.65;
+        ctx.drawImage(
+          swordLoaded.orangeCanvas,
+          -srcGripX * sScale,
+          -srcGripY * sScale,
+          sw * sScale,
+          sh * sScale
+        );
+      }
+    }
+  } else {
+    // Fallback metallic blade if sprite is still decoding
+    ctx.rotate(bladeAngle);
+    ctx.fillStyle = glow > 0.4 ? '#f97316' : '#475569';
+    ctx.fillRect(0, -targetLen * 0.05, targetLen, targetLen * 0.1);
+  }
+  ctx.restore();
+}
+
+export function drawWatchmanSwordProjectile(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  length: number,
+  angle: number,
+  glow: number,
+  time: number
+) {
+  ctx.save();
+  ctx.translate(x, y);
+  // Glowing molten vortex trail behind thrown sword
+  drawFastGlow(ctx, 0, 0, length * 0.62, '#f97316', 0.45 + glow * 0.35);
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.strokeStyle = 'rgba(251, 146, 60, 0.7)';
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.arc(0, 0, length * 0.46, time * 18, time * 18 + Math.PI * 1.15);
+  ctx.stroke();
+  ctx.restore();
+  // Pivot around midpoint of blade so spinning looks balanced & terrifying
+  const half = length * 0.48;
+  drawWatchmanSword(ctx, -Math.cos(angle) * half, -Math.sin(angle) * half, length, angle, Math.max(0.75, glow), 1);
+  ctx.restore();
+}
+
+export function drawDoomFloatingScreen(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  radius: number,
+  opts: {
+    activeRed: boolean;
+    hp: number;
+    maxHp: number;
+    hitFlash: number;
+    time: number;
+    vulnerable: boolean;
+    appearScale?: number;
+    unlit?: boolean;
+  }
+) {
+  const { activeRed, hp, maxHp, hitFlash, time, vulnerable, appearScale = 1, unlit = false } = opts;
+  const w = radius * 2.25;
+  const h = radius * 1.55;
+  const bob = Math.sin(time * (unlit ? 2.2 : 4.5) + x * 0.03) * (unlit ? 2.8 : 4);
+
+  ctx.save();
+  ctx.translate(x, y + bob);
+  ctx.scale(appearScale, appearScale);
+
+  // Outer aura glow
+  if (activeRed && !unlit) {
+    const pulse = 0.72 + Math.sin(time * 24 + x) * 0.22;
+    drawFastGlow(ctx, 0, 0, radius * 2.4, '#ef4444', 0.75 * pulse);
+  } else if (vulnerable && !unlit) {
+    drawFastGlow(ctx, 0, 0, radius * 1.45, '#f97316', 0.32 + Math.sin(time * 9) * 0.1);
+  }
+
+  // Ground shadow (skip for elevated unlit diorama screens so no oval floats mid-air)
+  if (!unlit) {
+    ctx.fillStyle = 'rgba(2, 6, 23, 0.45)';
+    ctx.beginPath();
+    ctx.ellipse(0, h * 0.85, w * 0.42, radius * 0.22, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Rear Astro thruster pods flanking screen
+  ctx.fillStyle = '#1e293b';
+  ctx.strokeStyle = activeRed ? '#ef4444' : vulnerable ? '#fb923c' : '#475569';
+  ctx.lineWidth = 2;
+  ctx.fillRect(-w / 2 - 9, -h * 0.28, 10, h * 0.56);
+  ctx.strokeRect(-w / 2 - 9, -h * 0.28, 10, h * 0.56);
+  ctx.fillRect(w / 2 - 1, -h * 0.28, 10, h * 0.56);
+  ctx.strokeRect(w / 2 - 1, -h * 0.28, 10, h * 0.56);
+
+  // Armored TV Chassis
+  ctx.fillStyle = hitFlash > 0 ? '#ffffff' : '#0f172a';
+  ctx.strokeStyle = hitFlash > 0 ? '#ffffff' : activeRed ? '#f87171' : vulnerable ? '#f59e0b' : '#334155';
+  ctx.lineWidth = 3.5;
+  ctx.fillRect(-w / 2, -h / 2, w, h);
+  ctx.strokeRect(-w / 2, -h / 2, w, h);
+
+  // Inner Display Surface
+  const pad = 7;
+  const sw = w - pad * 2;
+  const sh = h - pad * 2;
+  if (hitFlash > 0) {
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(-sw / 2, -sh / 2, sw, sh);
+  } else if (activeRed) {
+    const grad = ctx.createRadialGradient(0, 0, 4, 0, 0, sw * 0.65);
+    grad.addColorStop(0, '#fecaca');
+    grad.addColorStop(0.32, '#ef4444');
+    grad.addColorStop(1, '#7f1d1d');
+    ctx.fillStyle = grad;
+    ctx.fillRect(-sw / 2, -sh / 2, sw, sh);
+
+    // Intense blinding scanlines & sinister TV eyes/static
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.24)';
+    for (let sy = -sh / 2; sy < sh / 2; sy += 6) {
+      if (Math.sin(time * 40 + sy) > 0) {
+        ctx.fillRect(-sw / 2, sy, sw, 2);
+      }
+    }
+    ctx.fillStyle = '#ffffff';
+    ctx.globalAlpha = 0.85 + Math.sin(time * 32) * 0.15;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, sw * 0.14, sh * 0.16, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  } else if (unlit) {
+    // Intact powered-off dark matte TV display (does not glow)
+    const offGrad = ctx.createLinearGradient(-sw / 2, -sh / 2, sw / 2, sh / 2);
+    offGrad.addColorStop(0, '#111827');
+    offGrad.addColorStop(0.5, '#070b14');
+    offGrad.addColorStop(1, '#020617');
+    ctx.fillStyle = offGrad;
+    ctx.fillRect(-sw / 2, -sh / 2, sw, sh);
+
+    // Subtle unlit glass reflection stripe
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(-sw / 2, -sh / 2, sw, sh);
+    ctx.clip();
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.09)';
+    ctx.beginPath();
+    ctx.moveTo(-sw * 0.36, -sh / 2);
+    ctx.lineTo(-sw * 0.14, -sh / 2);
+    ctx.lineTo(-sw * 0.44, sh / 2);
+    ctx.lineTo(-sw * 0.62, sh / 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // Inner bezel trim
+    ctx.strokeStyle = 'rgba(71, 85, 105, 0.55)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(-sw / 2 + 0.5, -sh / 2 + 0.5, sw - 1, sh - 1);
+  } else {
+    // Vulnerable dimmed crimson-static screen while Doom is stunned by cyan beam
+    ctx.fillStyle = '#3b0a0a';
+    ctx.fillRect(-sw / 2, -sh / 2, sw, sh);
+    ctx.fillStyle = 'rgba(239, 68, 68, 0.35)';
+    for (let sy = -sh / 2; sy < sh / 2; sy += 7) {
+      const jitter = Math.sin(time * 28 + sy * 1.7 + x) * 6;
+      ctx.fillRect(-sw / 2 + Math.max(0, jitter), sy, sw - Math.abs(jitter), 2.5);
+    }
+    // Pulsing target reticle ring when breakable
+    if (vulnerable) {
+      const rp = 0.65 + Math.sin(time * 12) * 0.35;
+      ctx.strokeStyle = `rgba(251, 191, 36, ${rp})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, Math.min(sw, sh) * 0.32, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+
+  // Cracks as screen takes damage
+  const dmgRatio = 1 - Math.max(0, Math.min(1, hp / Math.max(1, maxHp)));
+  if (dmgRatio > 0.2) {
+    ctx.strokeStyle = '#020617';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-sw * 0.2, -sh * 0.45);
+    ctx.lineTo(-sw * 0.05, -sh * 0.05);
+    ctx.lineTo(sw * 0.18, sh * 0.25);
+    if (dmgRatio > 0.55) {
+      ctx.moveTo(sw * 0.32, -sh * 0.35);
+      ctx.lineTo(0, 0);
+      ctx.lineTo(-sw * 0.35, sh * 0.38);
+      ctx.moveTo(-sw * 0.05, -sh * 0.05);
+      ctx.lineTo(-sw * 0.38, -sh * 0.12);
+    }
+    ctx.stroke();
+  }
+
+  // Floating HP Bar above screen when vulnerable (175 HP each)
+  if (vulnerable && hp > 0) {
+    const bw = Math.max(66, w * 0.92);
+    const bh = 8;
+    const by = -h / 2 - 18;
+    const pct = Math.max(0, Math.min(1, hp / Math.max(1, maxHp)));
+    ctx.fillStyle = 'rgba(2, 6, 23, 0.9)';
+    ctx.fillRect(-bw / 2 - 2, by - 2, bw + 4, bh + 4);
+    ctx.fillStyle = pct > 0.45 ? '#ef4444' : '#facc15';
+    ctx.fillRect(-bw / 2, by, bw * pct, bh);
+    ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(-bw / 2 - 1, by - 1, bw + 2, bh + 2);
+    ctx.font = 'bold 10px "JetBrains Mono", monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    ctx.fillStyle = '#fef2f2';
+    ctx.fillText(`${Math.ceil(hp)}/${maxHp}`, 0, by - 3);
+  }
+
+  ctx.restore();
+}
+
+export function getWatchmanEmitterWorldPositions(
+  x: number,
+  y: number,
+  radius: number,
+  opts: SpriteRenderOptions
+): { core: { x: number; y: number }; blaster: { x: number; y: number }; swordHand: { x: number; y: number } } {
+  const { facingLeft, originX, originY, tilt } = computeEnemyBaseTransform('watchman', x, y, opts);
+  const loaded = getLoadedSprite('watchman');
+  if (!loaded) {
+    return {
+      core: toWorldPoint(originX, originY, facingLeft, tilt, 0, -radius * 0.25),
+      blaster: toWorldPoint(originX, originY, facingLeft, tilt, radius * 0.72, radius * 0.25),
+      swordHand: toWorldPoint(originX, originY, facingLeft, tilt, -radius * 0.65, radius * 0.22),
+    };
+  }
+  const { width: sw, height: sh } = loaded;
+  const targetH = radius * 2.58;
+  const scale = targetH / sh;
+  const oy = -targetH / 2;
+  const wmTorsoL = Math.round(sw * 0.342);
+  const wmTorsoR = Math.round(sw * 0.625);
+  const wmCenterX = Math.round(sw * 0.475);
+  const ox = -wmCenterX * scale;
+  const shoulderSrcY = Math.round(sh * 0.33);
+  const shoulderY = oy + shoulderSrcY * scale;
+
+  const core = toWorldPoint(
+    originX,
+    originY,
+    facingLeft,
+    tilt,
+    ox + sw * 0.491 * scale,
+    oy + sh * 0.380 * scale
+  );
+
+  const blasterAnim = opts.doomBlasterAnim ?? 0;
+  const blasterWave = blasterAnim > 0 ? Math.sin(blasterAnim * Math.PI) : 0;
+  const rightArmAngle = blasterAnim > 0 ? -1.25 * blasterWave - 0.18 : -0.05;
+  const muzzleRelX = (sw * 0.73 - wmTorsoR) * scale;
+  const muzzleRelY = (sh * 0.72 - shoulderSrcY) * scale;
+  const cosR = Math.cos(rightArmAngle);
+  const sinR = Math.sin(rightArmAngle);
+  const blaster = toWorldPoint(
+    originX,
+    originY,
+    facingLeft,
+    tilt,
+    ox + wmTorsoR * scale + muzzleRelX * cosR - muzzleRelY * sinR,
+    shoulderY + muzzleRelX * sinR + muzzleRelY * cosR
+  );
+
+  const swordHand = toWorldPoint(
+    originX,
+    originY,
+    facingLeft,
+    tilt,
+    ox + sw * 0.255 * scale,
+    oy + sh * 0.625 * scale
+  );
+
+  return { core, blaster, swordHand };
+}
+
 export function drawPreviewSprite(
   canvas: HTMLCanvasElement,
   kind: 'char' | 'enemy',
@@ -6121,6 +6878,146 @@ export function drawPreviewSprite(
   ctx.restore();
 }
 
+function drawBrokenDoomScreenOnFloor(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  radius: number,
+  tiltAngle: number,
+  time: number,
+  seed: number
+) {
+  const w = radius * 2.2;
+  const h = radius * 1.48;
+  ctx.save();
+  ctx.translate(x, y);
+
+  // Scorch mark & flat ground shadow
+  ctx.fillStyle = 'rgba(2, 6, 23, 0.72)';
+  ctx.beginPath();
+  ctx.ellipse(0, h * 0.14, w * 0.68, h * 0.34, tiltAngle * 0.35, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Scattered shattered glass shards around wreckage
+  ctx.fillStyle = 'rgba(100, 116, 139, 0.55)';
+  for (let i = 0; i < 6; i++) {
+    const a = seed * 1.7 + i * 1.12;
+    const dx = Math.cos(a) * w * (0.48 + (i % 3) * 0.12);
+    const dy = Math.sin(a) * h * 0.28 + h * 0.08;
+    const sz = Math.max(2, radius * (0.1 + (i % 2) * 0.06));
+    ctx.beginPath();
+    ctx.moveTo(dx, dy - sz * 0.6);
+    ctx.lineTo(dx + sz, dy + sz * 0.2);
+    ctx.lineTo(dx - sz * 0.5, dy + sz * 0.5);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Foreshortened perspective (lying flat/angled on the floor)
+  ctx.scale(1, 0.56);
+  ctx.rotate(tiltAngle);
+
+  // Bent side thruster pods
+  ctx.fillStyle = '#0f172a';
+  ctx.strokeStyle = '#334155';
+  ctx.lineWidth = Math.max(1.2, radius * 0.07);
+  ctx.save();
+  ctx.rotate(-0.18);
+  ctx.fillRect(-w / 2 - radius * 0.24, -h * 0.22, radius * 0.26, h * 0.48);
+  ctx.strokeRect(-w / 2 - radius * 0.24, -h * 0.22, radius * 0.26, h * 0.48);
+  ctx.restore();
+  ctx.save();
+  ctx.rotate(0.24);
+  ctx.fillRect(w / 2 - radius * 0.04, -h * 0.18, radius * 0.24, h * 0.44);
+  ctx.strokeRect(w / 2 - radius * 0.04, -h * 0.18, radius * 0.24, h * 0.44);
+  ctx.restore();
+
+  // Cracked armored TV chassis with broken upper-right bite
+  ctx.fillStyle = '#0b1120';
+  ctx.strokeStyle = '#475569';
+  ctx.lineWidth = Math.max(1.6, radius * 0.1);
+  ctx.beginPath();
+  ctx.moveTo(-w / 2, -h / 2);
+  ctx.lineTo(w * 0.16, -h / 2);
+  ctx.lineTo(w * 0.24, -h * 0.22);
+  ctx.lineTo(w * 0.4, -h * 0.32);
+  ctx.lineTo(w / 2, -h * 0.08);
+  ctx.lineTo(w / 2, h / 2);
+  ctx.lineTo(-w * 0.22, h / 2);
+  ctx.lineTo(-w * 0.34, h * 0.34);
+  ctx.lineTo(-w / 2, h * 0.42);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Dead shattered inner screen surface
+  const pad = Math.max(3, radius * 0.19);
+  const sw = w - pad * 2;
+  const sh = h - pad * 2;
+  ctx.fillStyle = '#020617';
+  ctx.fillRect(-sw / 2, -sh / 2, sw * 0.88, sh * 0.9);
+
+  // Dark exposed cavity where glass broke out
+  ctx.fillStyle = '#1e293b';
+  ctx.beginPath();
+  ctx.moveTo(-sw * 0.12, -sh * 0.36);
+  ctx.lineTo(sw * 0.34, -sh * 0.18);
+  ctx.lineTo(sw * 0.2, sh * 0.28);
+  ctx.lineTo(-sw * 0.22, sh * 0.12);
+  ctx.closePath();
+  ctx.fill();
+
+  // Spiderweb glass crack lines
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.78)';
+  ctx.lineWidth = Math.max(1, radius * 0.055);
+  ctx.beginPath();
+  ctx.moveTo(-sw * 0.46, -sh * 0.38);
+  ctx.lineTo(-sw * 0.06, -sh * 0.02);
+  ctx.lineTo(sw * 0.36, sh * 0.38);
+  ctx.moveTo(sw * 0.26, -sh * 0.42);
+  ctx.lineTo(-sw * 0.06, -sh * 0.02);
+  ctx.lineTo(-sw * 0.42, sh * 0.32);
+  ctx.moveTo(-sw * 0.06, -sh * 0.02);
+  ctx.lineTo(sw * 0.42, -sh * 0.04);
+  ctx.stroke();
+
+  // Torn wires sticking out of the shattered screen
+  ctx.strokeStyle = '#ef4444';
+  ctx.lineWidth = Math.max(1, radius * 0.048);
+  ctx.beginPath();
+  ctx.moveTo(sw * 0.1, -sh * 0.08);
+  ctx.quadraticCurveTo(sw * 0.28, -sh * 0.36, sw * 0.42, -sh * 0.2);
+  ctx.stroke();
+  ctx.strokeStyle = '#38bdf8';
+  ctx.beginPath();
+  ctx.moveTo(-sw * 0.08, sh * 0.06);
+  ctx.quadraticCurveTo(-sw * 0.28, sh * 0.26, -sw * 0.36, sh * 0.44);
+  ctx.stroke();
+
+  // Subtle intermittent electrical short-circuit spark
+  const sparkPhase = (time * 1.45 + seed * 1.37) % 2.4;
+  if (sparkPhase < 0.18) {
+    const sa = 1 - sparkPhase / 0.18;
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.strokeStyle = seed % 2 === 0 ? `rgba(56, 189, 248, ${sa})` : `rgba(251, 146, 60, ${sa})`;
+    ctx.lineWidth = Math.max(1.2, radius * 0.07);
+    const sx = seed % 2 === 0 ? sw * 0.18 : -sw * 0.14;
+    const sy = -sh * 0.06;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(sx + radius * 0.28, sy - radius * 0.32);
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(sx - radius * 0.22, sy - radius * 0.26);
+    ctx.stroke();
+    ctx.fillStyle = `rgba(240, 249, 255, ${sa})`;
+    ctx.beginPath();
+    ctx.arc(sx, sy, Math.max(1.8, radius * 0.12), 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.restore();
+}
+
 export function drawLobbyDiorama(
   canvas: HTMLCanvasElement,
   time: number,
@@ -6138,62 +7035,221 @@ export function drawLobbyDiorama(
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
 
-  // All three Titans share the exact same height (same radius & ground baseline)
-  const titanR = Math.max(18, Math.min(h * 0.275, w * 0.138));
-  const groundY = h * 0.87;
+  // Standoff layout: Left = Injured Titans aiming at Watch Man Of Doom; Right = Watch Man Of Doom (pinned by cyan beam)
+  const titanR = Math.max(15, Math.min(h * 0.23, w * 0.102));
+  const doomR = titanR * 1.34;
+  const groundY = h > w * 1.05 ? h * 0.69 : h * 0.845;
   const titanY = groundY - titanR * 1.22;
-  const centerX = w * 0.5;
-  const spacing = Math.min(w * 0.305, titanR * 2.25);
-  const camX = centerX - spacing;
-  const spkX = centerX;
-  const tvX = centerX + spacing;
+  const doomY = groundY - doomR * 1.18;
 
-  // Holographic Titan Trio stage spotlight on the arena floor
-  const stageW = Math.min(w * 0.48, spacing + titanR * 1.55);
-  const stageH = Math.max(12, h * 0.062);
+  const camX = Math.max(titanR * 1.15, w * 0.145);
+  const spkX = Math.max(camX + titanR * 1.65, w * 0.34);
+  const doomX = Math.min(w - doomR * 1.18, Math.max(spkX + doomR * 2.15, w * 0.765));
+
+  const centerX = w * 0.5;
+  const stageW = Math.min(w * 0.49, (doomX - camX) * 0.5 + doomR * 1.45);
+  const stageH = Math.max(12, Math.min(34, h * 0.068));
+
+  // Dual-tone standoff floor spotlight (blue/red heroes left -> orange/cyan pinned Doom right)
   const floorGrad = ctx.createLinearGradient(centerX - stageW, groundY, centerX + stageW, groundY);
-  floorGrad.addColorStop(0, 'rgba(56, 189, 248, 0.22)');
-  floorGrad.addColorStop(0.5, 'rgba(239, 68, 68, 0.24)');
-  floorGrad.addColorStop(1, 'rgba(168, 85, 247, 0.22)');
+  floorGrad.addColorStop(0, 'rgba(56, 189, 248, 0.24)');
+  floorGrad.addColorStop(0.36, 'rgba(239, 68, 68, 0.24)');
+  floorGrad.addColorStop(0.68, 'rgba(56, 189, 248, 0.18)');
+  floorGrad.addColorStop(1, 'rgba(249, 115, 22, 0.28)');
   ctx.fillStyle = floorGrad;
   ctx.beginPath();
-  ctx.ellipse(centerX, groundY + 4, stageW, stageH, 0, 0, Math.PI * 2);
+  ctx.ellipse(centerX, groundY + 6, stageW, stageH, 0, 0, Math.PI * 2);
   ctx.fill();
 
   const ringGrad = ctx.createLinearGradient(centerX - stageW, groundY, centerX + stageW, groundY);
-  ringGrad.addColorStop(0, 'rgba(56, 189, 248, 0.36)');
-  ringGrad.addColorStop(0.5, 'rgba(239, 68, 68, 0.36)');
-  ringGrad.addColorStop(1, 'rgba(168, 85, 247, 0.36)');
+  ringGrad.addColorStop(0, 'rgba(56, 189, 248, 0.38)');
+  ringGrad.addColorStop(0.4, 'rgba(239, 68, 68, 0.36)');
+  ringGrad.addColorStop(1, 'rgba(249, 115, 22, 0.44)');
   ctx.strokeStyle = ringGrad;
   ctx.lineWidth = 1.5;
   ctx.beginPath();
-  ctx.ellipse(centerX, groundY + 4, stageW * 0.94, stageH * 0.82, 0, 0, Math.PI * 2);
+  ctx.ellipse(centerX, groundY + 6, stageW * 0.94, stageH * 0.82, 0, 0, Math.PI * 2);
   ctx.stroke();
 
-  // 1. Injured Upgrade Titan Cameraman (left)
-  drawHeroSprite(ctx, 'injured_titan', camX, titanY, titanR, {
-    angle: 0,
+  const screenR = Math.max(11, doomR * 0.34);
+
+  // 1 intact unlit screen hovering behind Watch Man Of Doom
+  const intactX = Math.min(w - screenR * 1.32, doomX + doomR * 0.72);
+  const intactY = Math.max(screenR * 0.95, doomY - doomR * 0.88);
+  drawDoomFloatingScreen(ctx, intactX, intactY, screenR, {
+    activeRed: false,
+    hp: 175,
+    maxHp: 175,
+    hitFlash: 0,
     time,
-    lobbyAnim: true,
-    articulatedKnees,
+    vulnerable: false,
+    unlit: true,
   });
 
-  // 2. Injured Upgrade Titan TV Man (right)
-  drawHeroSprite(ctx, 'injured_tvman', tvX, titanY, titanR, {
-    angle: 0,
-    time,
-    lobbyAnim: true,
-    tvmanScreenMode: 'red',
-    articulatedKnees,
-  });
+  // 2 broken screens lying on the floor behind Watch Man Of Doom (rear layer)
+  const brokenBackRightX = Math.min(w - screenR * 1.15, doomX + doomR * 0.96);
+  const brokenBackRightY = groundY - Math.max(2, stageH * 0.12);
+  drawBrokenDoomScreenOnFloor(ctx, brokenBackRightX, brokenBackRightY, screenR * 0.95, 0.26, time, 1);
 
-  // 3. Injured Overloaded Upgrade Titan Speaker Man (center, equal height)
-  drawHeroSprite(ctx, 'injured_speakerman', spkX, titanY, titanR, {
-    angle: 0,
+  const brokenBackLeftX = doomX - doomR * 0.72;
+  const brokenBackLeftY = groundY + Math.max(1, stageH * 0.02);
+  drawBrokenDoomScreenOnFloor(ctx, brokenBackLeftX, brokenBackLeftY, screenR * 0.9, -0.24, time, 2);
+
+  // Watch Man Of Doom on the right, facing left toward the Titans, stunned by the cyan beam
+  const doomOpts: SpriteRenderOptions = {
+    angle: Math.PI,
     time,
+    walkPhase: 0,
+    isMoving: false,
+    doomStunned: true,
+    doomSwordGlow: 0.14 + Math.sin(time * 3.2) * 0.06,
+    doomSwordThrown: false,
+    doomRedPhase: false,
     lobbyAnim: true,
+  };
+  const doomEmitters = getWatchmanEmitterWorldPositions(doomX, doomY, doomR, doomOpts);
+  drawEnemySprite(ctx, 'watchman', doomX, doomY, doomR, doomOpts);
+
+  // 3rd broken screen lying near the floor just behind/beside Doom's right flank so all 3 are unmistakable
+  const brokenFrontRearX = Math.min(w - screenR * 1.1, doomX + doomR * 0.56);
+  const brokenFrontRearY = groundY + Math.max(9, stageH * 0.44);
+  drawBrokenDoomScreenOnFloor(ctx, brokenFrontRearX, brokenFrontRearY, screenR * 0.94, -0.15, time, 3);
+
+  // Subtle aiming poses & exact angles toward Watch Man Of Doom's torso/core
+  const camAimAngle = Math.atan2(doomEmitters.core.y - (titanY - titanR * 0.1), doomEmitters.core.x - camX);
+  const spkAimAngle = Math.atan2(doomEmitters.core.y - titanY, doomEmitters.core.x - spkX);
+
+  const camOpts: SpriteRenderOptions = {
+    angle: camAimAngle,
+    time,
+    attackKind: 'lasers',
+    castAnim: 0.65,
+    lobbyAnim: false,
     articulatedKnees,
-  });
+  };
+  const spkOpts: SpriteRenderOptions = {
+    angle: spkAimAngle,
+    time,
+    attackKind: 'injured_speakerman_blasters',
+    castAnim: 0.24,
+    lobbyAnim: false,
+    articulatedKnees,
+  };
+
+  // Faint tactical laser-sight lines showing both Titans actively aiming at Watch Man Of Doom
+  const camOrigins = getHeroLaserWorldOrigins('injured_titan', camX, titanY, titanR, camOpts);
+  const spkHands = getHeroHandWorldPositions('injured_speakerman', spkX, titanY, titanR, spkOpts);
+  const sightPulse = 0.55 + 0.45 * Math.sin(time * 9);
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.setLineDash([7, 6]);
+  ctx.lineDashOffset = -time * 28;
+  ctx.lineWidth = Math.max(1.2, titanR * 0.04);
+
+  ctx.strokeStyle = `rgba(56, 189, 248, ${0.22 + sightPulse * 0.14})`;
+  for (const pt of camOrigins.slice(0, 2)) {
+    ctx.beginPath();
+    ctx.moveTo(pt.x, pt.y);
+    ctx.lineTo(doomX - doomR * 0.15, doomY - doomR * 0.18);
+    ctx.stroke();
+  }
+
+  ctx.strokeStyle = `rgba(248, 113, 113, ${0.24 + sightPulse * 0.14})`;
+  for (const pt of spkHands.slice(0, 2)) {
+    ctx.beginPath();
+    ctx.moveTo(pt.x, pt.y);
+    ctx.lineTo(doomX - doomR * 0.1, doomY + doomR * 0.04);
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+
+  // Small lock-on aim dots on Watch Man Of Doom
+  ctx.fillStyle = `rgba(56, 189, 248, ${0.65 + sightPulse * 0.25})`;
+  ctx.beginPath();
+  ctx.arc(doomX - doomR * 0.15, doomY - doomR * 0.18, Math.max(2, titanR * 0.065), 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = `rgba(248, 113, 113, ${0.65 + sightPulse * 0.25})`;
+  ctx.beginPath();
+  ctx.arc(doomX - doomR * 0.1, doomY + doomR * 0.04, Math.max(2, titanR * 0.065), 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Off-screen CYAN BEAM firing from the side directly into Watch Man Of Doom's chest core
+  const beamOriginX = -28;
+  const beamOriginY = Math.max(6, doomEmitters.core.y - Math.min(h * 0.34, doomR * 1.95));
+  const beamPulse = Math.max(5.5, doomR * 0.165) + Math.sin(time * 28) * Math.max(1.1, doomR * 0.03);
+
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.globalCompositeOperation = 'lighter';
+
+  ctx.globalAlpha = 0.26;
+  ctx.strokeStyle = '#0ea5e9';
+  ctx.lineWidth = beamPulse * 2.55;
+  ctx.beginPath();
+  ctx.moveTo(beamOriginX, beamOriginY);
+  ctx.lineTo(doomEmitters.core.x, doomEmitters.core.y);
+  ctx.stroke();
+
+  ctx.globalAlpha = 0.86;
+  ctx.strokeStyle = '#38bdf8';
+  ctx.lineWidth = beamPulse;
+  ctx.beginPath();
+  ctx.moveTo(beamOriginX, beamOriginY);
+  ctx.lineTo(doomEmitters.core.x, doomEmitters.core.y);
+  ctx.stroke();
+
+  ctx.globalAlpha = 1;
+  ctx.strokeStyle = '#f0f9ff';
+  ctx.lineWidth = beamPulse * 0.42;
+  ctx.beginPath();
+  ctx.moveTo(beamOriginX, beamOriginY);
+  ctx.lineTo(doomEmitters.core.x, doomEmitters.core.y);
+  ctx.stroke();
+
+  // Impact flare right on Watch Man Of Doom's core
+  ctx.globalAlpha = 0.72;
+  ctx.fillStyle = '#38bdf8';
+  ctx.beginPath();
+  ctx.arc(doomEmitters.core.x, doomEmitters.core.y, beamPulse * 1.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(doomEmitters.core.x, doomEmitters.core.y, beamPulse * 0.62, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Deterministic cyan sparks bursting around Doom's core
+  for (let i = 0; i < 8; i++) {
+    const cycle = (time * 2.4 + i * 0.31) % 1;
+    const ang = i * 0.785 + Math.sin(time * 3 + i) * 0.25;
+    const dist = beamPulse * 0.4 + cycle * doomR * 0.58;
+    const sx = doomEmitters.core.x + Math.cos(ang) * dist;
+    const sy = doomEmitters.core.y + Math.sin(ang) * dist;
+    ctx.globalAlpha = (1 - cycle) * 0.9;
+    ctx.fillStyle = i % 2 === 0 ? '#e0f2fe' : '#38bdf8';
+    ctx.beginPath();
+    ctx.arc(sx, sy, Math.max(1.2, (1 - cycle) * doomR * 0.055), 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // Left side: 1. Injured Upgrade Titan Cameraman aiming at Watch Man Of Doom
+  drawHeroSprite(ctx, 'injured_titan', camX, titanY, titanR, camOpts);
+
+  // Left side: 2. Injured Overloaded Upgrade Titan Speaker Man aiming dual blasters at Watch Man Of Doom
+  drawHeroSprite(ctx, 'injured_speakerman', spkX, titanY, titanR, spkOpts);
+
+  // Soft charging muzzle glows on both Titans' aimed weapons
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (const pt of camOrigins.slice(0, 2)) {
+    drawFastGlow(ctx, pt.x, pt.y, Math.max(7, titanR * 0.24), '#38bdf8', 0.45 + sightPulse * 0.2);
+  }
+  for (const pt of spkHands.slice(0, 2)) {
+    drawFastGlow(ctx, pt.x, pt.y, Math.max(7, titanR * 0.24), '#ef4444', 0.48 + sightPulse * 0.2);
+  }
+  ctx.restore();
 
   ctx.restore();
 }

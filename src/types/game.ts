@@ -1,5 +1,5 @@
 export type CharacterId = 'videotaper' | 'brute' | 'titan' | 'pcman' | 'executioner' | 'tvman' | 'speakerman' | 'injured_tvman' | 'clockman' | 'injured_titan' | 'injured_speakerman';
-export type EnemyId = 'gman4' | 'scientist' | 'skull' | 'detainer' | 'astroufo' | 'astrojuggernaut';
+export type EnemyId = 'gman4' | 'scientist' | 'skull' | 'detainer' | 'astroufo' | 'astrojuggernaut' | 'watchman';
 export type GamePhase = 'MENU' | 'PLAYING' | 'VICTORY' | 'DEFEAT';
 
 export interface SkillDef {
@@ -79,8 +79,31 @@ export interface HudSnapshot {
   sandboxTimeStopped?: boolean;
   sandboxHasEnemy?: boolean;
   cutsceneActive?: boolean;
+  isCoop?: boolean;
+  coopAliveCount?: number;
+  coopTotalCount?: number;
+  coopBossMult?: number;
+  coopDowned?: boolean;
+  coopTeammates?: Array<{
+    id: string;
+    name: string;
+    character: CharacterId;
+    hp: number;
+    maxHp: number;
+    alive: boolean;
+    isHost: boolean;
+  }>;
   damageDealt: number;
   elapsedSeconds: number;
+}
+
+export interface CoopScoreEntry {
+  id: string;
+  name: string;
+  character: CharacterId;
+  damageDealt: number;
+  alive: boolean;
+  isHost: boolean;
 }
 
 export interface BattleResult {
@@ -89,6 +112,10 @@ export interface BattleResult {
   enemyId?: EnemyId;
   pvpOpponentName?: string;
   pvpOpponentCharId?: CharacterId;
+  isCoop?: boolean;
+  coopPlayerCount?: number;
+  coopBossMult?: number;
+  coopScoreboard?: CoopScoreEntry[];
   damageDealt: number;
   elapsedSeconds: number;
   remainingHp: number;
@@ -107,4 +134,32 @@ export interface PvpRoomSummary {
   host: PvpPlayerInfo;
   guest?: PvpPlayerInfo;
   matchActive: boolean;
+}
+
+export type CoopRoomPhase = 'lobby' | 'playing' | 'postmatch';
+export type CoopPostChoice = 'rematch' | 'change' | null;
+
+export interface CoopPlayerInfo {
+  id: string;
+  name: string;
+  character: CharacterId;
+  isHost: boolean;
+  postChoice?: CoopPostChoice;
+}
+
+export interface CoopRoomSummary {
+  code: string;
+  hasPassword: boolean;
+  bossId: EnemyId;
+  phase: CoopRoomPhase;
+  maxPlayers: number;
+  matchSeq: number;
+  players: CoopPlayerInfo[];
+}
+
+export const COOP_MAX_PLAYERS = 5;
+
+export function getCoopBossMultiplier(playerCount: number): number {
+  const clamped = Math.max(1, Math.min(COOP_MAX_PLAYERS, Math.floor(playerCount) || 1));
+  return 1 + 0.5 * (clamped - 1);
 }

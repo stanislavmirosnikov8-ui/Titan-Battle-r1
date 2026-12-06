@@ -22,7 +22,7 @@ export const BottomHud: React.FC<BottomHudProps> = ({
   const pointerIdRef = useRef<number | null>(null);
   const [knobOffset, setKnobOffset] = useState({ x: 0, y: 0 });
 
-  if (hud.cutsceneActive) return null;
+  if (hud.cutsceneActive || hud.coopDowned) return null;
 
   const hero = CHARACTERS[charId];
   const skills = hud.activeSkills ?? hero.skills;

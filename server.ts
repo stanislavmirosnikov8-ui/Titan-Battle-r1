@@ -2058,13 +2058,16 @@ async function startServer() {
 
   const server = http.createServer(app);
 
-  // --- Real-Time PvP WebSocket Server & Room Engine ---
+  // --- Real-Time PvP & Co-op Boss WebSocket Server & Room Engine ---
   interface PvpClient {
     ws: WebSocket;
+    socketId: string;
     userId: string;
     name: string;
     character: string;
     roomCode?: string;
+    coopRoomCode?: string;
+    coopPostChoice?: 'rematch' | 'change' | null;
   }
 
   interface RoomData {
@@ -2076,14 +2079,52 @@ async function startServer() {
     createdAt: number;
   }
 
+  interface CoopRoomData {
+    code: string;
+    password?: string;
+    bossId: string;
+    phase: 'lobby' | 'playing' | 'postmatch';
+    matchSeq: number;
+    players: PvpClient[]; // players[0] is always the host
+    createdAt: number;
+  }
+
+  const COOP_MAX_PLAYERS = 5;
+  const VALID_BOSS_IDS = new Set([
+    'gman4',
+    'scientist',
+    'skull',
+    'detainer',
+    'astroufo',
+    'astrojuggernaut',
+    'watchman',
+  ]);
+  const sanitizeBossId = (raw: unknown) => {
+    const val = String(raw || 'gman4');
+    return VALID_BOSS_IDS.has(val) ? val : 'gman4';
+  };
+
   const pvpRooms = new Map<string, RoomData>();
+  const coopRooms = new Map<string, CoopRoomData>();
 
   function sendJson(ws: WebSocket | undefined, data: any) {
     if (ws && ws.readyState === WebSocket.OPEN) {
       try {
         ws.send(JSON.stringify(data));
       } catch (err) {
-        console.warn('[PvP WS] Send failed:', err);
+        console.warn('[WS] Send failed:', err);
+      }
+    }
+  }
+
+  function broadcastCoop(room: CoopRoomData, data: any, exclude?: PvpClient) {
+    const serialized = JSON.stringify(data);
+    for (const member of room.players) {
+      if (exclude && member === exclude) continue;
+      if (member.ws.readyState === WebSocket.OPEN) {
+        try {
+          member.ws.send(serialized);
+        } catch {}
       }
     }
   }
@@ -2107,6 +2148,24 @@ async function startServer() {
             isHost: false,
           }
         : undefined,
+    };
+  }
+
+  function serializeCoopRoom(room: CoopRoomData) {
+    return {
+      code: room.code,
+      hasPassword: Boolean(room.password),
+      bossId: room.bossId,
+      phase: room.phase,
+      maxPlayers: COOP_MAX_PLAYERS,
+      matchSeq: room.matchSeq,
+      players: room.players.map((p, idx) => ({
+        id: p.socketId,
+        name: p.name,
+        character: p.character,
+        isHost: idx === 0,
+        postChoice: p.coopPostChoice ?? null,
+      })),
     };
   }
 
@@ -2152,13 +2211,56 @@ async function startServer() {
     client.roomCode = undefined;
   }
 
+  function leaveCurrentCoopRoom(client: PvpClient) {
+    if (!client.coopRoomCode) return;
+    const code = client.coopRoomCode;
+    client.coopRoomCode = undefined;
+    client.coopPostChoice = null;
+    const room = coopRooms.get(code);
+    if (!room) return;
+
+    const idx = room.players.indexOf(client);
+    if (idx === -1) return;
+    const wasHost = idx === 0;
+    room.players.splice(idx, 1);
+
+    if (room.players.length === 0) {
+      coopRooms.delete(code);
+      return;
+    }
+
+    const serialized = serializeCoopRoom(room);
+    broadcastCoop(room, {
+      type: 'coop_player_left',
+      playerId: client.socketId,
+      playerName: client.name,
+      newHostId: wasHost ? room.players[0].socketId : undefined,
+      room: serialized,
+    });
+
+    // If everyone remaining already clicked "rematch" on the postmatch screen, auto-start
+    if (
+      room.phase === 'postmatch' &&
+      room.players.length > 0 &&
+      room.players.every((p) => p.coopPostChoice === 'rematch')
+    ) {
+      room.phase = 'playing';
+      room.matchSeq += 1;
+      for (const p of room.players) p.coopPostChoice = null;
+      broadcastCoop(room, {
+        type: 'coop_match_started',
+        room: serializeCoopRoom(room),
+      });
+    }
+  }
+
   const VALID_PVP_CHARS = new Set(Object.keys(UNIT_DISPLAY_NAMES));
   const sanitizePvpChar = (raw: unknown) => {
     const val = String(raw || 'videotaper');
     return VALID_PVP_CHARS.has(val) ? val : 'videotaper';
   };
 
-  const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 64 * 1024 });
+  const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 96 * 1024 });
   const aliveSockets = new WeakMap<WebSocket, boolean>();
 
   const wsKeepaliveTimer = setInterval(() => {
@@ -2172,6 +2274,16 @@ async function startServer() {
         sendJson(room.host.ws, { type: 'room_closed', message: 'Комната закрыта по таймауту' });
         room.host.roomCode = undefined;
         pvpRooms.delete(code);
+      }
+    }
+    for (const [code, room] of coopRooms.entries()) {
+      if (now - room.createdAt > 3 * 60 * 60 * 1000 && room.phase !== 'playing') {
+        broadcastCoop(room, { type: 'coop_room_closed', message: 'Лобби закрыто по таймауту' });
+        for (const p of room.players) {
+          p.coopRoomCode = undefined;
+          p.coopPostChoice = null;
+        }
+        coopRooms.delete(code);
       }
     }
     for (const ws of wss.clients) {
@@ -2198,9 +2310,11 @@ async function startServer() {
 
     const client: PvpClient = {
       ws,
+      socketId: 'p_' + crypto.randomBytes(5).toString('hex'),
       userId: 'usr_' + Math.random().toString(36).substring(2, 9),
       name: 'Боец',
       character: 'videotaper',
+      coopPostChoice: null,
     };
 
     ws.on('message', (raw) => {
@@ -2210,8 +2324,9 @@ async function startServer() {
         switch (msg.type) {
           case 'create_room': {
             leaveCurrentRoom(client);
+            leaveCurrentCoopRoom(client);
             let code = generateRoomCode();
-            while (pvpRooms.has(code)) {
+            while (pvpRooms.has(code) || coopRooms.has(code)) {
               code = generateRoomCode();
             }
             if (msg.userId) client.userId = String(msg.userId).slice(0, 64);
@@ -2238,6 +2353,7 @@ async function startServer() {
 
           case 'join_room': {
             leaveCurrentRoom(client);
+            leaveCurrentCoopRoom(client);
             const code = String(msg.code || '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
             const room = pvpRooms.get(code);
 
@@ -2379,18 +2495,318 @@ async function startServer() {
             leaveCurrentRoom(client);
             break;
           }
+
+          // --- CO-OP BOSS LOBBIES (1–5 players) ---
+          case 'coop_create': {
+            leaveCurrentRoom(client);
+            leaveCurrentCoopRoom(client);
+            let code = generateRoomCode();
+            while (pvpRooms.has(code) || coopRooms.has(code)) {
+              code = generateRoomCode();
+            }
+            if (msg.userId) client.userId = String(msg.userId).slice(0, 64);
+            client.name = String(msg.name || 'Боец').trim().slice(0, 20) || 'Боец';
+            client.character = sanitizePvpChar(msg.character);
+            client.coopRoomCode = code;
+            client.coopPostChoice = null;
+
+            const room: CoopRoomData = {
+              code,
+              password: msg.password ? String(msg.password).trim().slice(0, 32) : undefined,
+              bossId: sanitizeBossId(msg.bossId),
+              phase: 'lobby',
+              matchSeq: 0,
+              players: [client],
+              createdAt: Date.now(),
+            };
+            coopRooms.set(code, room);
+
+            sendJson(client.ws, {
+              type: 'coop_created',
+              myId: client.socketId,
+              room: serializeCoopRoom(room),
+            });
+            break;
+          }
+
+          case 'coop_join': {
+            leaveCurrentRoom(client);
+            leaveCurrentCoopRoom(client);
+            const code = String(msg.code || '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+            const room = coopRooms.get(code);
+
+            if (!room) {
+              sendJson(client.ws, {
+                type: 'coop_error',
+                reason: 'not_found',
+                message: 'Лобби с таким кодом не найдено',
+              });
+              break;
+            }
+            if (room.players.length >= COOP_MAX_PLAYERS) {
+              sendJson(client.ws, {
+                type: 'coop_error',
+                reason: 'rejected',
+                message: `В команде уже максимум (${COOP_MAX_PLAYERS}) игроков`,
+              });
+              break;
+            }
+            if (room.phase === 'playing') {
+              sendJson(client.ws, {
+                type: 'coop_error',
+                reason: 'rejected',
+                message: 'Бой в этом лобби уже идёт',
+              });
+              break;
+            }
+            if (room.password && room.password !== String(msg.password || '').trim()) {
+              sendJson(client.ws, {
+                type: 'coop_error',
+                reason: 'rejected',
+                message: 'Неверный пароль от лобби',
+              });
+              break;
+            }
+
+            if (msg.userId) client.userId = String(msg.userId).slice(0, 64);
+            client.name = String(msg.name || `Боец ${room.players.length + 1}`).trim().slice(0, 20) || 'Боец';
+            client.character = sanitizePvpChar(msg.character);
+            client.coopRoomCode = code;
+            client.coopPostChoice = null;
+            room.players.push(client);
+
+            const serialized = serializeCoopRoom(room);
+            sendJson(client.ws, {
+              type: 'coop_joined',
+              myId: client.socketId,
+              room: serialized,
+            });
+            broadcastCoop(room, { type: 'coop_room_updated', room: serialized }, client);
+            break;
+          }
+
+          case 'coop_change_char': {
+            if (!client.coopRoomCode) break;
+            const room = coopRooms.get(client.coopRoomCode);
+            if (!room) break;
+            client.character = sanitizePvpChar(msg.character);
+            broadcastCoop(room, {
+              type: 'coop_room_updated',
+              room: serializeCoopRoom(room),
+            });
+            break;
+          }
+
+          case 'coop_change_boss': {
+            if (!client.coopRoomCode) break;
+            const room = coopRooms.get(client.coopRoomCode);
+            if (!room || room.players[0] !== client) break;
+            room.bossId = sanitizeBossId(msg.bossId);
+            broadcastCoop(room, {
+              type: 'coop_room_updated',
+              room: serializeCoopRoom(room),
+            });
+            break;
+          }
+
+          case 'coop_kick': {
+            if (!client.coopRoomCode) break;
+            const room = coopRooms.get(client.coopRoomCode);
+            if (!room || room.players[0] !== client) break;
+            const targetId = String(msg.targetId || '');
+            const idx = room.players.findIndex((p, i) => i > 0 && p.socketId === targetId);
+            if (idx === -1) break;
+            const kicked = room.players[idx];
+            room.players.splice(idx, 1);
+            kicked.coopRoomCode = undefined;
+            kicked.coopPostChoice = null;
+            sendJson(kicked.ws, {
+              type: 'coop_kicked',
+              message: 'Хост исключил вас из лобби',
+            });
+            broadcastCoop(room, {
+              type: 'coop_room_updated',
+              room: serializeCoopRoom(room),
+            });
+            break;
+          }
+
+          case 'coop_start': {
+            if (!client.coopRoomCode) break;
+            const room = coopRooms.get(client.coopRoomCode);
+            if (!room || room.players[0] !== client) break;
+            if (room.players.length === 0) break;
+            room.phase = 'playing';
+            room.matchSeq += 1;
+            for (const p of room.players) p.coopPostChoice = null;
+            broadcastCoop(room, {
+              type: 'coop_match_started',
+              room: serializeCoopRoom(room),
+            });
+            break;
+          }
+
+          case 'coop_return_lobby': {
+            if (!client.coopRoomCode) break;
+            const room = coopRooms.get(client.coopRoomCode);
+            if (!room) break;
+            if (room.players[0] === client) {
+              room.phase = 'lobby';
+              for (const p of room.players) p.coopPostChoice = null;
+              broadcastCoop(room, {
+                type: 'coop_lobby_returned',
+                room: serializeCoopRoom(room),
+              });
+            } else {
+              client.coopPostChoice = 'change';
+              broadcastCoop(room, {
+                type: 'coop_room_updated',
+                room: serializeCoopRoom(room),
+              });
+            }
+            break;
+          }
+
+          case 'coop_post_choice': {
+            if (!client.coopRoomCode) break;
+            const room = coopRooms.get(client.coopRoomCode);
+            if (!room || room.phase !== 'postmatch') break;
+            const choice = msg.choice === 'rematch' ? 'rematch' : msg.choice === 'change' ? 'change' : null;
+            client.coopPostChoice = choice;
+
+            if (choice === 'rematch' && (room.players[0] === client || room.players.every((p) => p.coopPostChoice === 'rematch'))) {
+              room.phase = 'playing';
+              room.matchSeq += 1;
+              for (const p of room.players) p.coopPostChoice = null;
+              broadcastCoop(room, {
+                type: 'coop_match_started',
+                room: serializeCoopRoom(room),
+              });
+            } else if (choice === 'change' && room.players[0] === client) {
+              room.phase = 'lobby';
+              for (const p of room.players) p.coopPostChoice = null;
+              broadcastCoop(room, {
+                type: 'coop_lobby_returned',
+                room: serializeCoopRoom(room),
+              });
+            } else {
+              broadcastCoop(room, {
+                type: 'coop_room_updated',
+                room: serializeCoopRoom(room),
+              });
+            }
+            break;
+          }
+
+          case 'coop_player_sync': {
+            if (!client.coopRoomCode) break;
+            const room = coopRooms.get(client.coopRoomCode);
+            if (!room || room.phase !== 'playing') break;
+            broadcastCoop(
+              room,
+              {
+                type: 'coop_player_sync',
+                fromId: client.socketId,
+                state: msg.state,
+              },
+              client
+            );
+            break;
+          }
+
+          case 'coop_boss_sync': {
+            if (!client.coopRoomCode) break;
+            const room = coopRooms.get(client.coopRoomCode);
+            if (!room || room.phase !== 'playing' || room.players[0] !== client) break;
+            broadcastCoop(
+              room,
+              {
+                type: 'coop_boss_sync',
+                state: msg.state,
+              },
+              client
+            );
+            break;
+          }
+
+          case 'coop_event': {
+            if (!client.coopRoomCode) break;
+            const room = coopRooms.get(client.coopRoomCode);
+            if (!room) break;
+            const ev = msg.event;
+            if (!ev || typeof ev !== 'object') break;
+
+            if (ev.kind === 'coop_match_end' && room.players[0] === client) {
+              room.phase = 'postmatch';
+              for (const p of room.players) p.coopPostChoice = null;
+              broadcastCoop(room, {
+                type: 'coop_event',
+                fromId: client.socketId,
+                event: ev,
+                room: serializeCoopRoom(room),
+              }, client);
+              sendJson(client.ws, {
+                type: 'coop_room_updated',
+                room: serializeCoopRoom(room),
+              });
+              break;
+            }
+
+            if (ev.kind === 'coop_dmg') {
+              // Forward guest damage directly to current host
+              const host = room.players[0];
+              if (host && host !== client) {
+                sendJson(host.ws, {
+                  type: 'coop_event',
+                  fromId: client.socketId,
+                  event: ev,
+                });
+              }
+              break;
+            }
+
+            if (ev.targetId && typeof ev.targetId === 'string') {
+              const target = room.players.find((p) => p.socketId === ev.targetId);
+              if (target && target !== client) {
+                sendJson(target.ws, {
+                  type: 'coop_event',
+                  fromId: client.socketId,
+                  event: ev,
+                });
+              }
+              break;
+            }
+
+            broadcastCoop(
+              room,
+              {
+                type: 'coop_event',
+                fromId: client.socketId,
+                event: ev,
+              },
+              client
+            );
+            break;
+          }
+
+          case 'coop_leave': {
+            leaveCurrentCoopRoom(client);
+            break;
+          }
         }
       } catch (err) {
-        console.warn('[PvP WS] Message parse error:', err);
+        console.warn('[WS] Message parse error:', err);
       }
     });
 
     ws.on('close', () => {
       leaveCurrentRoom(client);
+      leaveCurrentCoopRoom(client);
     });
 
     ws.on('error', () => {
       leaveCurrentRoom(client);
+      leaveCurrentCoopRoom(client);
     });
   });
 

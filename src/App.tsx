@@ -18,6 +18,7 @@ import { SelectionModal } from './components/SelectionModal';
 import { ResultModal } from './components/ResultModal';
 import { SettingsModal } from './components/SettingsModal';
 import { PvpModal } from './components/PvpModal';
+import { CoopModal } from './components/CoopModal';
 import { TopHud } from './components/TopHud';
 import { FpsCounter } from './components/FpsCounter';
 import { SecretCodeModal } from './components/SecretCodeModal';
@@ -29,12 +30,14 @@ import { CHARACTERS, ENEMIES } from './data/roster';
 import {
   BattleResult,
   CharacterId,
+  CoopRoomSummary,
   EnemyId,
   GamePhase,
   HudSnapshot,
   PvpRoomSummary,
 } from './types/game';
 import { pvpClient } from './network/pvpClient';
+import { coopClient } from './network/coopClient';
 import {
   CLOCKMAN_UNLOCK_PLAYTIME_SECONDS,
   getCustomNickname,
@@ -179,6 +182,14 @@ export default function App() {
   const [pvpOpen, setPvpOpen] = useState(false);
   const [pvpRoundNotice, setPvpRoundNotice] = useState<{ kind: 'win' | 'loss' | 'info'; text: string } | null>(null);
   const pvpReturnTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [coopOpen, setCoopOpen] = useState(false);
+  const [coopRoom, setCoopRoom] = useState<CoopRoomSummary | null>(null);
+  const [coopMyId, setCoopMyId] = useState('');
+  const [coopError, setCoopError] = useState('');
+  const [coopNotice, setCoopNotice] = useState<string | null>(null);
+  const [coopLoading, setCoopLoading] = useState(false);
+  const lastCoopMatchKeyRef = useRef<string>('');
+  const phaseRef = useRef<GamePhase>('MENU');
   const [secretCodeModalOpen, setSecretCodeModalOpen] = useState(false);
   const [achievementsOpen, setAchievementsOpen] = useState(false);
   const [isSandbox, setIsSandbox] = useState(false);
@@ -209,6 +220,10 @@ export default function App() {
   useEffect(() => {
     unlockedCharsRef.current = unlockedChars;
   }, [unlockedChars]);
+
+  useEffect(() => {
+    phaseRef.current = phase;
+  }, [phase]);
 
   useEffect(() => {
     firebaseUserRef.current = firebaseUser;
@@ -739,6 +754,12 @@ export default function App() {
 
   const startBattle = useCallback(
     (charId: CharacterId, enemyId: EnemyId) => {
+      if (coopClient.getRoom()) {
+        coopClient.leaveRoom();
+        setCoopRoom(null);
+        setCoopMyId('');
+        lastCoopMatchKeyRef.current = '';
+      }
       sfxRef.current.init();
       setIsSandbox(false);
       setSandboxConsoleOpen(false);
@@ -753,6 +774,12 @@ export default function App() {
   );
 
   const startSandbox = useCallback(() => {
+    if (coopClient.getRoom()) {
+      coopClient.leaveRoom();
+      setCoopRoom(null);
+      setCoopMyId('');
+      lastCoopMatchKeyRef.current = '';
+    }
     sfxRef.current.init();
     setIsSandbox(true);
     setSandboxChar(selectedChar);
@@ -865,6 +892,184 @@ export default function App() {
     });
   }, []);
 
+  const startCoopBattle = useCallback(
+    (room: CoopRoomSummary) => {
+      const myId = coopClient.getMyId();
+      const me = room.players.find((p) => p.id === myId) ?? room.players[0];
+      if (!me) return;
+      const matchKey = `${room.code}:${room.matchSeq}`;
+      if (lastCoopMatchKeyRef.current === matchKey && engineRef.current?.isCoopMode && phaseRef.current === 'PLAYING') {
+        return;
+      }
+      lastCoopMatchKeyRef.current = matchKey;
+
+      sfxRef.current.init();
+      setCoopLoading(false);
+      setCoopError('');
+      setCoopNotice(null);
+      setCoopOpen(false);
+      setPvpOpen(false);
+      setIsSandbox(false);
+      setSandboxConsoleOpen(false);
+      setSelectedChar(me.character);
+      setSelectedEnemy(room.bossId);
+      setLastResult(null);
+      setHud(buildInitialHud(me.character, room.bossId));
+      setPhase('PLAYING');
+
+      engineRef.current?.startCoopBattle({
+        myId: me.id,
+        myName: me.name,
+        myCharId: me.character,
+        bossId: room.bossId,
+        isHost: Boolean(me.isHost),
+        players: room.players,
+        onPlayerSync: (state) => coopClient.sendPlayerSync(state),
+        onBossSync: (state) => coopClient.sendBossSync(state),
+        onEvent: (event) => coopClient.sendEvent(event),
+      });
+    },
+    []
+  );
+
+  useEffect(() => {
+    coopClient.setHandlers({
+      onRoomCreated: (room, myId) => {
+        setCoopRoom(room);
+        setCoopMyId(myId);
+        setCoopLoading(false);
+        setCoopError('');
+        setCoopNotice(null);
+        setSelectedEnemy(room.bossId);
+        lastCoopMatchKeyRef.current = '';
+      },
+      onRoomJoined: (room, myId) => {
+        setCoopRoom(room);
+        setCoopMyId(myId);
+        setCoopLoading(false);
+        setCoopError('');
+        setCoopNotice(null);
+        setSelectedEnemy(room.bossId);
+        lastCoopMatchKeyRef.current = '';
+      },
+      onRoomUpdated: (room) => {
+        setCoopRoom(room);
+        setCoopMyId(coopClient.getMyId());
+        setSelectedEnemy(room.bossId);
+      },
+      onMatchStarted: (room) => {
+        setCoopRoom(room);
+        setCoopMyId(coopClient.getMyId());
+        startCoopBattle(room);
+      },
+      onLobbyReturned: (room) => {
+        setCoopRoom(room);
+        setCoopMyId(coopClient.getMyId());
+        setSelectedEnemy(room.bossId);
+        engineRef.current?.stop();
+        setLastResult(null);
+        setPhase('MENU');
+        setCoopOpen(true);
+        setCoopNotice('Хост вернул команду в лобби. Можно сменить персонажа или босса.');
+      },
+      onPlayerLeft: ({ playerId, playerName, newHostId, room }) => {
+        setCoopRoom(room);
+        const myId = coopClient.getMyId();
+        setCoopMyId(myId);
+        engineRef.current?.removeCoopPlayer(playerId, playerName);
+        if (newHostId && newHostId === myId) {
+          engineRef.current?.promoteToCoopHost();
+          setCoopNotice(`${playerName} вышел. Вы стали новым хостом 👑`);
+        } else if (phaseRef.current !== 'PLAYING') {
+          setCoopNotice(`${playerName} покинул лобби`);
+        }
+      },
+      onRoomClosed: (message) => {
+        const wasPlayingCoop = Boolean(engineRef.current?.isCoopMode && phaseRef.current === 'PLAYING');
+        setCoopRoom(null);
+        setCoopMyId('');
+        setCoopLoading(false);
+        lastCoopMatchKeyRef.current = '';
+        if (wasPlayingCoop) {
+          engineRef.current?.stop();
+          setLastResult(null);
+          setPhase('MENU');
+          setCoopOpen(true);
+        }
+        setCoopError(message || 'Лобби закрыто');
+      },
+      onKicked: (message) => {
+        const wasPlayingCoop = Boolean(engineRef.current?.isCoopMode && phaseRef.current === 'PLAYING');
+        setCoopRoom(null);
+        setCoopMyId('');
+        setCoopLoading(false);
+        lastCoopMatchKeyRef.current = '';
+        if (wasPlayingCoop) {
+          engineRef.current?.stop();
+          setLastResult(null);
+          setPhase('MENU');
+        }
+        setCoopOpen(true);
+        setCoopError(message || 'Хост исключил вас из лобби');
+      },
+      onPlayerSync: (fromId, state) => {
+        engineRef.current?.applyCoopPlayerSync(fromId, state);
+      },
+      onBossSync: (state) => {
+        engineRef.current?.applyCoopBossSync(state);
+      },
+      onGameEvent: (fromId, event) => {
+        engineRef.current?.applyCoopEvent(fromId, event);
+      },
+      onError: (message) => {
+        setCoopLoading(false);
+        setCoopError(message || 'Ошибка подключения');
+      },
+    });
+  }, [startCoopBattle]);
+
+  const handleLeaveCoopRoom = useCallback(() => {
+    coopClient.leaveRoom();
+    setCoopRoom(null);
+    setCoopMyId('');
+    setCoopLoading(false);
+    setCoopError('');
+    setCoopNotice(null);
+    lastCoopMatchKeyRef.current = '';
+  }, []);
+
+  const handleCreateCoopRoom = useCallback(
+    (opts: { character: CharacterId; bossId: EnemyId; password?: string }) => {
+      setCoopError('');
+      setCoopNotice(null);
+      setCoopLoading(true);
+      void coopClient.createRoom({
+        name: userProfile.displayName,
+        character: opts.character,
+        bossId: opts.bossId,
+        password: opts.password,
+        userId: userProfile.id,
+      });
+    },
+    [userProfile.displayName, userProfile.id]
+  );
+
+  const handleJoinCoopRoom = useCallback(
+    (opts: { code: string; character: CharacterId; password?: string }) => {
+      setCoopError('');
+      setCoopNotice(null);
+      setCoopLoading(true);
+      void coopClient.joinRoom({
+        code: opts.code,
+        name: userProfile.displayName,
+        character: opts.character,
+        password: opts.password,
+        userId: userProfile.id,
+      });
+    },
+    [userProfile.displayName, userProfile.id]
+  );
+
   const handleOpenMenu = useCallback(() => {
     if (pvpReturnTimerRef.current !== null) {
       clearTimeout(pvpReturnTimerRef.current);
@@ -874,12 +1079,15 @@ export default function App() {
       pvpClient.sendGameEvent({ kind: 'forfeit' });
       pvpClient.leaveRoom();
     }
+    if (engineRef.current?.isCoopMode) {
+      handleLeaveCoopRoom();
+    }
     engineRef.current?.stop();
     setPvpRoundNotice(null);
     setIsSandbox(false);
     setSandboxConsoleOpen(false);
     setPhase('MENU');
-  }, []);
+  }, [handleLeaveCoopRoom]);
 
   // Keyboard & mouse combat controls
   useEffect(() => {
@@ -1477,10 +1685,30 @@ export default function App() {
         onOpenSecretCode={() => setSecretCodeModalOpen(true)}
         onOpenAchievements={() => setAchievementsOpen(true)}
         onOpenSettings={handleOpenSettings}
-        onOpenPvp={() => setPvpOpen(true)}
+        onOpenCoop={() => {
+          setCoopError('');
+          setCoopOpen(true);
+        }}
+        onOpenPvp={() => {
+          if (coopClient.getRoom()) {
+            handleLeaveCoopRoom();
+          }
+          setPvpOpen(true);
+        }}
         onOpenSandbox={startSandbox}
         onOpenSandboxCommands={() => setSandboxCommandsOpen(true)}
       />
+
+      {phase === 'MENU' && coopRoom && !coopOpen && (
+        <button
+          type="button"
+          onClick={() => setCoopOpen(true)}
+          className="fixed bottom-3 right-3 z-40 arcade-btn clip-chamfer-sm px-3 py-2 bg-cyan-950/95 hover:bg-cyan-900 border-2 border-cyan-400 text-cyan-200 font-display text-xs font-bold shadow-[4px_4px_0px_#020617] cursor-pointer flex items-center gap-2"
+        >
+          <span className="w-2 h-2 bg-emerald-400 animate-pulse" />
+          <span>ЛОББИ {coopRoom.code} ({coopRoom.players.length}/{coopRoom.maxPlayers})</span>
+        </button>
+      )}
 
       <SandboxCommandsModal
         isOpen={sandboxCommandsOpen}
@@ -1517,11 +1745,29 @@ export default function App() {
         selectedEnemy={selectedEnemy}
         lastResult={lastResult}
         coins={coins}
+        coopRoom={coopRoom}
+        coopMyId={coopMyId}
+        onCoopRematch={() => {
+          coopClient.sendPostChoice('rematch');
+        }}
+        onCoopReturnLobby={() => {
+          const isHost = Boolean(
+            coopRoom && coopRoom.players.some((p) => p.id === coopMyId && p.isHost)
+          );
+          if (isHost) {
+            coopClient.returnToLobby();
+          } else {
+            coopClient.sendPostChoice('change');
+            setCoopOpen(true);
+          }
+        }}
         onRestart={() => {
           if (lastResult?.pvpOpponentName) {
             engineRef.current?.stop();
             setPhase('MENU');
             setPvpOpen(true);
+          } else if (lastResult?.isCoop && coopRoom) {
+            coopClient.sendPostChoice('rematch');
           } else {
             startBattle(selectedChar, selectedEnemy);
           }
@@ -1530,8 +1776,58 @@ export default function App() {
           if (lastResult?.pvpOpponentName) {
             pvpClient.leaveRoom();
           }
+          if (lastResult?.isCoop || coopClient.getRoom()) {
+            handleLeaveCoopRoom();
+          }
           engineRef.current?.stop();
           setPhase('MENU');
+        }}
+      />
+
+      <CoopModal
+        isOpen={coopOpen}
+        room={coopRoom}
+        myId={coopMyId}
+        errorMsg={coopError}
+        noticeMsg={coopNotice}
+        loading={coopLoading}
+        userProfile={userProfile}
+        selectedChar={selectedChar}
+        selectedEnemy={selectedEnemy}
+        oldGt4Model={oldGt4Model}
+        unlockedChars={unlockedChars}
+        onClearError={() => setCoopError('')}
+        onClearNotice={() => setCoopNotice(null)}
+        onClose={() => {
+          setCoopOpen(false);
+          setCoopError('');
+        }}
+        onCreateRoom={handleCreateCoopRoom}
+        onJoinRoom={handleJoinCoopRoom}
+        onSelectChar={(charId) => {
+          if (unlockedChars[charId]) {
+            setSelectedChar(charId);
+            if (coopClient.getRoom()) {
+              coopClient.changeCharacter(charId);
+            }
+          }
+        }}
+        onSelectBoss={(bossId) => {
+          setSelectedEnemy(bossId);
+          setHud(buildInitialHud(selectedChar, bossId));
+          if (coopClient.getRoom() && coopClient.isRoomHost()) {
+            coopClient.changeBoss(bossId);
+          }
+        }}
+        onKickPlayer={(targetId) => coopClient.kickPlayer(targetId)}
+        onStartMatch={() => coopClient.startMatch()}
+        onLeaveRoom={() => {
+          handleLeaveCoopRoom();
+          if (phase === 'VICTORY' || phase === 'DEFEAT') {
+            engineRef.current?.stop();
+            setLastResult(null);
+            setPhase('MENU');
+          }
         }}
       />
 

@@ -12,6 +12,7 @@ export interface LoadedSprite {
   canvas: HTMLCanvasElement;
   flashCanvas: HTMLCanvasElement;
   redCanvas: HTMLCanvasElement;
+  orangeCanvas?: HTMLCanvasElement;
   width: number;
   height: number;
   origWidth: number;
@@ -33,6 +34,7 @@ export type SpriteKey =
   | 'exec_scythe_blade'
   | 'speakerman_knife'
   | 'clockman_shuriken'
+  | 'watchman_sword'
   | 'sandbox_dummy';
 
 const SPRITE_URLS: Partial<Record<SpriteKey, string>> = {
@@ -62,6 +64,8 @@ const SPRITE_URLS: Partial<Record<SpriteKey, string>> = {
   clockman_shuriken: './assets/aistudio/photo_2026-12-04_20-30-25_0b25b9d4.jpg',
   injured_titan: './assets/aistudio/____________327_20261204234126_78babee8.png',
   injured_speakerman: './assets/aistudio/____________329_20261205143833_71703124.png',
+  watchman: './assets/aistudio/photo_2026-12-06_14-05-20_63c93a85.jpg',
+  watchman_sword: './assets/aistudio/photo_2026-12-06_14-05-24_4bb58cc1.jpg',
   sandbox_dummy: './assets/aistudio/photo_2026-12-04_21-57-24_c0850eab.jpg',
 };
 
@@ -77,6 +81,8 @@ const BLACK_BG_KEYS = new Set<SpriteKey>([
   'injured_tvman',
   'clockman',
   'clockman_shuriken',
+  'watchman',
+  'watchman_sword',
   'sandbox_dummy',
 ]);
 
@@ -592,6 +598,7 @@ function processImageToSprite(
     canvas: trimmed,
     flashCanvas: buildTintCanvas(trimmed, 'rgba(255, 255, 255, 0.78)'),
     redCanvas: buildTintCanvas(trimmed, 'rgba(220, 38, 38, 0.92)'),
+    orangeCanvas: id === 'watchman_sword' ? buildTintCanvas(trimmed, 'rgba(255, 115, 0, 0.96)') : undefined,
     width: tw,
     height: th,
     origWidth: w,

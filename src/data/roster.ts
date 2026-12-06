@@ -1125,6 +1125,17 @@ export const ENEMIES: Record<EnemyId, EnemyDef> = {
     description: 'Астро Джаггернаут. ХП 2700, удары 54, таран 68, мега-дэш 35 (100% попадание + стан 2с), мега-выстрел 365, лазер 13.5/с, щит 100 и спин 40.5/с.',
     coinReward: 800,
   },
+  watchman: {
+    id: 'watchman',
+    name: 'Watch Man Of Doom',
+    maxHp: 8000,
+    speed: 195,
+    radius: 78,
+    accentHex: '#f97316',
+    cardBorderActive: 'border-orange-500 ring-2 ring-orange-500/40',
+    description: 'Гигантский босс (×1.5). Меч 100, бросок меча 120 (100% попадание, 1 раз за бой), размах меча 2с с огромным взрывом, бластер 225, ядро 70. На 2500 ХП — 4 красных экрана!',
+    coinReward: 2250,
+  },
 };
 
 export const CHARACTER_LIST: CharacterDef[] = [
@@ -1145,4 +1156,5 @@ export const ENEMY_LIST: EnemyDef[] = [
   ENEMIES.detainer,
   ENEMIES.astroufo,
   ENEMIES.astrojuggernaut,
+  ENEMIES.watchman,
 ];

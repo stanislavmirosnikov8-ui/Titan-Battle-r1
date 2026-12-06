@@ -7,7 +7,8 @@ type SampleKey =
   | 'speakerJetpack'
   | 'clockmanSfx'
   | 'clockmanTimeStop'
-  | 'youAreMine';
+  | 'youAreMine'
+  | 'tvScreen';
 export type BgmMode = 'menu' | 'battle' | 'clockman_battle' | 'none';
 
 const SAMPLE_URLS: Record<SampleKey, string> = {
@@ -20,6 +21,7 @@ const SAMPLE_URLS: Record<SampleKey, string> = {
   clockmanSfx: './assets/aistudio/clockman-titan-sound-effect_iuOiRM7_c95f8ad4.mp3',
   clockmanTimeStop: './assets/aistudio/the-sound-of-time-slowing-down_deba16b4.mp3',
   youAreMine: './assets/aistudio/your-mine_e30b9844.mp3',
+  tvScreen: './assets/aistudio/titan-tv-man-cinemaman-red-screen_7752ecff.mp3',
 };
 
 const BGM_URLS: Record<Exclude<BgmMode, 'none'>, string> = {
@@ -44,6 +46,9 @@ export class SoundFX {
   private preloadStarted = false;
   private bgmTracks: Partial<Record<Exclude<BgmMode, 'none'>, HTMLAudioElement>> = {};
   private currentBgmMode: BgmMode = 'none';
+  private activeTvScreenSource: AudioBufferSourceNode | null = null;
+  private activeTvScreenGain: GainNode | null = null;
+  private activeTvScreenEl: HTMLAudioElement | null = null;
 
   constructor() {
     this.preloadSamples();
@@ -184,6 +189,9 @@ export class SoundFX {
       if (active && active.paused) {
         void active.play().catch(() => {});
       }
+    }
+    if (this.muted) {
+      this.stopTvScreen(0.05);
     }
     return this.muted;
   }
@@ -445,6 +453,115 @@ export class SoundFX {
     if (!played) {
       this.playTone(150, 300, 0.6, 'sawtooth', 0.25);
     }
+  }
+
+  public stopTvScreen(fadeSec = 0.18) {
+    if (this.activeTvScreenEl) {
+      try {
+        this.activeTvScreenEl.pause();
+        this.activeTvScreenEl.currentTime = 0;
+      } catch {
+        // Ignore audio element stop errors
+      }
+      this.activeTvScreenEl = null;
+    }
+    const src = this.activeTvScreenSource;
+    const gain = this.activeTvScreenGain;
+    this.activeTvScreenSource = null;
+    this.activeTvScreenGain = null;
+    if (src && gain && this.ctx) {
+      try {
+        const now = this.ctx.currentTime;
+        gain.gain.cancelScheduledValues(now);
+        gain.gain.setValueAtTime(Math.max(0.001, gain.gain.value), now);
+        if (fadeSec > 0.01) {
+          gain.gain.exponentialRampToValueAtTime(0.001, now + fadeSec);
+          src.stop(now + fadeSec + 0.03);
+        } else {
+          src.stop(now);
+        }
+      } catch {
+        // Ignore already-stopped source
+      }
+    }
+  }
+
+  public playTvScreen(opts: { duration?: number; loop?: boolean; gain?: number; restart?: boolean } = {}) {
+    if (this.muted) return;
+    this.init();
+    const targetGain = opts.gain ?? 0.58;
+    const loop = Boolean(opts.loop);
+    const shouldRestart = opts.restart ?? true;
+    if (!shouldRestart && (this.activeTvScreenSource || (this.activeTvScreenEl && !this.activeTvScreenEl.paused))) {
+      return;
+    }
+    this.stopTvScreen(0.06);
+
+    const buffer = this.decodedBuffers.get('tvScreen');
+    if (this.ctx && buffer) {
+      try {
+        const now = this.ctx.currentTime;
+        const source = this.ctx.createBufferSource();
+        source.buffer = buffer;
+        source.loop = loop;
+        const gain = this.ctx.createGain();
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(targetGain, now + 0.06);
+
+        source.connect(gain);
+        gain.connect(this.ctx.destination);
+        source.onended = () => {
+          if (this.activeTvScreenSource === source) {
+            this.activeTvScreenSource = null;
+            this.activeTvScreenGain = null;
+          }
+        };
+
+        if (!loop && opts.duration && opts.duration > 0) {
+          const playDur = Math.min(opts.duration, buffer.duration);
+          const fadeOut = Math.min(0.28, playDur * 0.25);
+          gain.gain.setValueAtTime(targetGain, Math.max(now + 0.06, now + playDur - fadeOut));
+          gain.gain.exponentialRampToValueAtTime(0.001, now + playDur);
+          source.start(now, 0, playDur + 0.04);
+        } else {
+          source.start(now, 0);
+        }
+
+        this.activeTvScreenSource = source;
+        this.activeTvScreenGain = gain;
+        return;
+      } catch {
+        // Fall through to HTMLAudio fallback
+      }
+    }
+
+    if (typeof window !== 'undefined' && typeof Audio !== 'undefined') {
+      try {
+        const el = new Audio(SAMPLE_URLS.tvScreen);
+        el.loop = loop;
+        el.volume = Math.max(0, Math.min(1, targetGain));
+        el.muted = this.muted;
+        this.activeTvScreenEl = el;
+        void el.play().catch(() => {});
+        if (!loop && opts.duration && opts.duration > 0) {
+          window.setTimeout(() => {
+            if (this.activeTvScreenEl === el) {
+              this.stopTvScreen(0.05);
+            }
+          }, Math.round(opts.duration * 1000));
+        }
+        return;
+      } catch {
+        // Fall through to synth fallback
+      }
+    }
+
+    this.speakerWave();
+  }
+
+  public cameraOffline() {
+    this.playNoise(0.32, 0.26, 900);
+    this.playTone(920, 48, 0.28, 'sawtooth', 0.16);
   }
 
   public hammerHit() {

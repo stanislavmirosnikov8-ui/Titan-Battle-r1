@@ -196,6 +196,17 @@ const ENEMY_ALIASES: Record<string, EnemyId> = {
   'джаггернаут': 'astrojuggernaut',
   'астро джаггернаут': 'astrojuggernaut',
   'джага': 'astrojuggernaut',
+
+  watchman: 'watchman',
+  'watch man': 'watchman',
+  'watch man of doom': 'watchman',
+  'watchman of doom': 'watchman',
+  doom: 'watchman',
+  wod: 'watchman',
+  'дум': 'watchman',
+  'вотчмен': 'watchman',
+  'вотчмен оф дум': 'watchman',
+  'страж рока': 'watchman',
 };
 
 const DUMMY_ALIASES = new Set([

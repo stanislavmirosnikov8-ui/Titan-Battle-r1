@@ -157,6 +157,7 @@ interface SelectionModalProps {
   onOpenSecretCode: () => void;
   onOpenAchievements: () => void;
   onOpenSettings?: () => void;
+  onOpenCoop?: () => void;
   onOpenPvp?: () => void;
   onOpenSandbox?: () => void;
   onOpenSandboxCommands?: () => void;
@@ -183,6 +184,7 @@ export const SelectionModal: React.FC<SelectionModalProps> = ({
   onOpenSecretCode,
   onOpenAchievements,
   onOpenSettings,
+  onOpenCoop,
   onOpenPvp,
   onOpenSandbox,
   onOpenSandboxCommands,
@@ -196,7 +198,7 @@ export const SelectionModal: React.FC<SelectionModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-40 bg-slate-950/90 bg-tactical-grid backdrop-blur-sm flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 sm:gap-4 p-2 sm:p-4 overflow-y-auto sm:overflow-hidden">
-      {/* Left Side: Animated Injured Titan Trio Diorama (Injured Upgrade Titan Cameraman + Injured Overloaded Upgrade Titan Speaker Man + Injured Upgrade Titan TV Man, equal height) */}
+      {/* Left Side: Animated Standoff Diorama (Injured Titans aiming at Watch Man Of Doom pinned by cyan beam, 1 unlit + 3 broken screens) */}
       <div className="relative w-full sm:w-[40%] lg:w-[44%] h-44 sm:h-[88vh] shrink-0 flex items-center justify-center pointer-events-none">
         <LobbyDioramaCanvas articulatedKnees={articulatedKnees} maxFps={maxFps} />
       </div>
@@ -642,8 +644,25 @@ export const SelectionModal: React.FC<SelectionModalProps> = ({
             </button>
           </div>
 
+          {/* Online Co-op Boss Mode Button directly under Play */}
+          {onOpenCoop && (
+            <div className="mt-2.5">
+              <button
+                type="button"
+                onClick={onOpenCoop}
+                className="arcade-btn w-full py-2.5 px-4 bg-gradient-to-r from-cyan-500 via-teal-500 to-sky-500 hover:from-cyan-400 hover:via-teal-400 hover:to-sky-400 border-2 border-cyan-200 text-slate-950 font-display text-xs sm:text-sm tracking-wider uppercase cursor-pointer flex items-center justify-center gap-2.5 shadow-[0_0_16px_rgba(34,211,238,0.35)] clip-chamfer-sm"
+              >
+                <span className="text-base sm:text-lg">🌐</span>
+                <span className="font-black">ИГРАТЬ ОНЛАЙН</span>
+                <span className="px-1.5 py-0.5 bg-slate-950/85 border border-cyan-300 text-[10px] text-cyan-200 uppercase font-mono">
+                  1–5 ИГР. · БОССЫ
+                </span>
+              </button>
+            </div>
+          )}
+
           {/* PvP Mode Button at bottom of lobby */}
-          <div className="mt-3 pt-2.5 border-t-2 border-slate-800">
+          <div className="mt-2.5 pt-2.5 border-t-2 border-slate-800">
             <button
               type="button"
               onClick={onOpenPvp}
