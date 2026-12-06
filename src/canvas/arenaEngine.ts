@@ -5296,28 +5296,28 @@ export class ArenaEngine {
         this.getPlayerSpriteOpts()
       );
       if (slot === 0) {
-        // Удар - 30 урона [кд 1.5с]
+        // Удар - 15 урона [кд 1.5с]
         this.sfx.punch();
         this.pAttackKind = 'mafia_punch';
         this.pSwing = 1;
-        this.spawnMeleeSlash(aimAngle, 148, '#a3e635', 30, 320, false);
+        this.spawnMeleeSlash(aimAngle, 148, '#a3e635', 15, 320, false);
       } else if (slot === 1) {
-        // Кислотные брызги - спрей из пушек 70/с (вкл/выкл в любой момент)
+        // Кислотные брызги - спрей из пушек 35/с (вкл/выкл в любой момент)
         this.pMafiaAcidSprayActive = true;
         this.pMafiaAcidSprayTick = 0;
         this.pMafiaAcidSpraySfxTimer = 0.05;
         this.pAttackKind = 'mafia_acid_shot';
         this.pCastAnim = 0.8;
         this.sfx.orb();
-        this.spawnFloatingText(this.px, this.py - 58, '🧪 СПРЕЙ ВКЛ (70/с)', '#a3e635', true);
+        this.spawnFloatingText(this.px, this.py - 58, '🧪 СПРЕЙ ВКЛ (35/с)', '#a3e635', true);
       } else if (slot === 2) {
-        // Кислотный выстрел - 2 зелёных орба из пистолетов (45 урона каждый + зелёная лужа + яд) [кд 2.3с]
+        // Кислотный выстрел - 2 зелёных орба из пистолетов (22.5 урона каждый + зелёная лужа + яд) [кд 2.3с]
         this.sfx.orb();
         this.pAttackKind = 'mafia_acid_shot';
         this.pCastAnim = 1;
         this.fireMafiaAcidOrbPair(hands, aimAngle, nearest);
       } else if (slot === 3) {
-        // Кислотный спам - 3 орба на каждый бластер (6 в сумме, 45 урона + лужа + яд каждый) [кд 7с]
+        // Кислотный спам - 3 орба на каждый бластер (6 в сумме, 22.5 урона + лужа + яд каждый) [кд 7с]
         this.sfx.orb();
         this.pAttackKind = 'mafia_acid_spam';
         this.pCastAnim = 1;
@@ -5327,7 +5327,7 @@ export class ArenaEngine {
         this.pMafiaSpamTimer = 0.12;
         this.spawnFloatingText(this.px, this.py - 58, '☣️ КИСЛОТНЫЙ СПАМ ×6!', '#84cc16', true);
       } else if (slot === 4) {
-        // Лазеры - жёлтые лазеры из клешней 7/0.1с (3.5 × 2) (вкл/выкл в любой момент)
+        // Лазеры - жёлтые лазеры из клешней 3.5/0.1с (1.75 × 2) (вкл/выкл в любой момент)
         this.pMafiaLasersActive = true;
         this.pMafiaLasersSfxTimer = 0.85;
         this.pAttackKind = 'lasers';
@@ -5353,13 +5353,13 @@ export class ArenaEngine {
             trackRate: 0,
             duration: 1.0,
             ticks: 10,
-            damagePerTick: 3.5,
+            damagePerTick: 1.75,
             knockbackPerTick: 3,
             infinite: true,
             tag: 'mafia_claw_lasers',
           });
         }
-        this.spawnFloatingText(this.px, this.py - 58, '⚡ ЛАЗЕРЫ ВКЛ (7/0.1с)', '#facc15', true);
+        this.spawnFloatingText(this.px, this.py - 58, '⚡ ЛАЗЕРЫ ВКЛ (3.5/0.1с)', '#facc15', true);
       } else if (slot === 5) {
         // Спин - точно как у Upgrade Titan Speaker Man, но с зелёными кислотными орбами [кд 35с]
         this.sfx.utsmJetpack();
@@ -5404,7 +5404,7 @@ export class ArenaEngine {
         vx: Math.cos(shotAng) * 760,
         vy: Math.sin(shotAng) * 760,
         radius: 14,
-        damage: 45,
+        damage: 22.5,
         knockback: 145,
         color: '#84cc16',
         coreColor: '#ecfccb',
@@ -8586,7 +8586,7 @@ export class ArenaEngine {
             vx: Math.cos(shotAng) * 690,
             vy: Math.sin(shotAng) * 690,
             radius: 13,
-            damage: 25,
+            damage: 12.5,
             knockback: 130,
             color: '#22c55e',
             coreColor: '#dcfce7',
